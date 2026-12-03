@@ -33,3 +33,17 @@ test('une critique échouée peut être relancée ; seule une démarche réussie
     assert.equal(appels.length, nombre);
   } finally { globalThis.fetch = initial; delete globalThis.localStorage; }
 });
+
+test('une clé absente ou refusée et un quota atteint arrêtent la démarche avant la rédaction', async () => {
+  const initial = globalThis.fetch;
+  const contenu = new Map();
+  globalThis.localStorage = { getItem: (k) => contenu.get(k) ?? null, setItem: (k, v) => contenu.set(k, v) };
+  try {
+    for (const code of ['ALBERT_KEY_MISSING', 'ALBERT_KEY_REJECTED', 'ALBERT_QUOTA']) {
+      const appels = [];
+      globalThis.fetch = async (url) => { appels.push(url); return Response.json({ erreur: 'Vérifiez les réglages Albert.', code }, { status: 503 }); };
+      await assert.rejects(lancerDemarche({ projet: projetVide(), cibles: ['soutien'] }), (e) => e.code === code);
+      assert.deepEqual(appels, ['/api/analyser']);
+    }
+  } finally { globalThis.fetch = initial; delete globalThis.localStorage; }
+});

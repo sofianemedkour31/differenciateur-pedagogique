@@ -19,11 +19,13 @@ export const albertConfigure = () => Boolean(process.env.ALBERT_API_KEY);
 const reflexionActivee = () => process.env.ALBERT_REFLEXION !== 'off';
 
 export class AlbertError extends Error {
-  constructor(message, { status = 502, details = '' } = {}) {
+  constructor(message, { status = 502, details = '', code } = {}) {
     super(message);
     this.name = 'AlbertError';
     this.status = status;
     this.details = details;
+    this.code = code ?? ({ 401: 'ALBERT_KEY_REJECTED', 403: 'ALBERT_KEY_REJECTED', 429: 'ALBERT_QUOTA',
+      503: 'ALBERT_UNAVAILABLE', 504: 'ALBERT_TIMEOUT' }[status] || 'ALBERT_UPSTREAM_ERROR');
   }
 }
 
@@ -59,7 +61,7 @@ export async function appelChat(body, { timeoutMs = 55000, cle = process.env.ALB
   if (!cle) {
     throw new AlbertError(
       'Aucune clé Albert disponible : ajoutez la vôtre dans « Réglages » ou configurez ALBERT_API_KEY sur le serveur.',
-      { status: 503 }
+      { status: 503, code: 'ALBERT_KEY_MISSING' }
     );
   }
   const controleur = new AbortController();

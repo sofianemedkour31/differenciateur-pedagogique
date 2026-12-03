@@ -23,7 +23,7 @@ export default async function handler(req, res) {
       nom: 'fiche_differenciee',
       temperature: Number(process.env.ALBERT_TEMPERATURE ?? 0.7),
       maxTokens: 10000,
-      timeoutMs: 120000,
+      timeoutMs: 180000,
       budgetMs: 270000,
       effort: 'medium',
       cle: cleAlbert(req),

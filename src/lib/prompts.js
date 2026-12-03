@@ -1,7 +1,7 @@
 // Prompts envoyés à Albert, étape par étape. Modifier ici pour ajuster la démarche pédagogique.
 import { ACTION_IDS, ACTIONS, bloomParId, etayageParId, parcoursParId } from './pedagogie';
 
-export const VERSION_PROMPTS = 'v4.1';
+export const VERSION_PROMPTS = 'v4.2.1';
 
 const decrireReglage = (r) => {
   const b = bloomParId(r.bloom);
@@ -80,11 +80,11 @@ PARCOURS DEMANDÉS
 ${plans}
 
 TA MISSION
-1. « raisonnement » : réfléchis d'abord, par écrit. Quelle notion est réellement travaillée ? Qu'est-ce qui fait difficulté pour un élève de ${donnees.niveau} ? Quelles exceptions sont au programme à ce niveau, lesquelles faut-il écarter ? Quelles erreurs les élèves font-ils ? Vérifie une à une les réponses de ton corpus.
+1. Identifie la notion, les difficultés et les exceptions adaptées à la classe de ${donnees.niveau}. Vérifie chaque réponse du corpus. Ne développe pas de brouillon dans la réponse : « raisonnement » reste une chaîne vide ; donne directement l’analyse structurée.
 2. « objectif » : un seul objectif, commun à tous les parcours, observable, qui commence par « Je suis capable de ».
 3. « regle » : la règle exacte, formulée pour des élèves de ${donnees.niveau}. Si une leçon de la classe est fournie, reprends ses formulations.
 4. « exceptions », « prerequis », « erreurs_previsibles », « vigilance » : listes courtes et concrètes.
-5. « corpus » : 8 à 16 exemples dont la réponse est certaine, qui couvrent les cas réguliers, les exceptions retenues et quelques pièges. « entree » est ce que l'élève reçoit, « sortie » la réponse juste. N'y mets que des formes dont tu es absolument sûr : en cas de doute, écarte l'exemple.
+5. « corpus » : 6 à 8 exemples courts dont la réponse est certaine, qui couvrent les cas réguliers, les exceptions retenues et quelques pièges. « entree » est ce que l'élève reçoit, « sortie » la réponse juste. N'y mets que des formes dont tu es absolument sûr : en cas de doute, écarte l'exemple.
 6. « plans » : pour chaque parcours demandé, ce qui le distingue des autres (intention), les types d'items et l'étayage concret. Le parcours Défi doit exiger davantage que le Soutien ; le Soutien doit tout de même amener l'élève à appliquer la règle.
 
 ${REGLES_LANGUE(donnees.niveau)}`;

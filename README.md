@@ -1,4 +1,4 @@
-# Différenciateur pédagogique v4.2
+# Différenciateur pédagogique v4.2.1
 
 Fiches d’exercices différenciées au format A5, générées avec **Albert API** (l’IA de l’État) à partir d’un exercice d’étude de la langue.
 
@@ -24,7 +24,7 @@ Les fichiers du lecteur PDF (worker, polices et décodeurs) sont préparés auto
 
 | Étape | Modèle | Ce qui se passe |
 |---|---|---|
-| 1. Analyse didactique | `gpt-oss-120b`, raisonnement élevé | Objectif commun, règle, exceptions retenues pour le niveau, erreurs prévisibles, 8 à 16 exemples dont la réponse est vérifiée, plan de chaque parcours. |
+| 1. Analyse didactique | `gpt-oss-120b`, raisonnement modéré | Objectif commun, règle, exceptions retenues pour le niveau, erreurs prévisibles, 6 à 8 exemples dont la réponse est vérifiée, plan de chaque parcours. |
 | 2. Rédaction | `gemma-4-31b-it`, mode réflexion | Un appel par parcours, en parallèle. Chaque fiche part de l’analyse, reprend l’objectif mot pour mot et puise dans les exemples vérifiés. Un brouillon de réflexion précède la fiche, puis il est retiré. |
 | 3. Critique croisée | `gpt-oss-120b`, raisonnement élevé | Un autre modèle que le rédacteur refait chaque item et applique une grille : justesse, objectif, Bloom réel de chaque item, étayage, FALC, progression entre parcours, consignes, langue, longueur. Chaque problème est classé bloquant, important ou mineur. |
 | 4. Révision | `gemma-4-31b-it`, mode réflexion | Les fiches qui ont un problème bloquant ou important sont corrigées par leur rédacteur, avec un compte rendu de chaque correction. |
@@ -38,6 +38,8 @@ Deux modes au choix sous le bouton de génération :
 - **Rapide** : analyse, rédaction et relecture, environ 1 à 2 minutes.
 
 Ces durées sont des estimations, à mesurer sur votre instance. Une démarche identique déjà menée est reprise du navigateur sans nouvel appel.
+
+L’analyse attend jusqu’à 180 secondes la réponse du modèle principal. En cas de délai, d’indisponibilité ou de réponse inexploitable, elle tente une reprise avec le modèle de rédaction (ou `ALBERT_MODEL_ANALYSE_SECOURS`), avec le même schéma de validation. Les essais et réparations partagent un budget total de 270 secondes, inférieur aux 300 secondes de la fonction Vercel. Le journal indique quand le secours a été utilisé. Une clé absente/refusée ou un quota atteint arrête la démarche, sans nouvelle tentative.
 
 Si l’instance Albert refuse les paramètres de raisonnement, l’application relance la requête sans eux et le retient. La réflexion reste alors assurée par le champ de brouillon que chaque réponse doit remplir avant la fiche. `ALBERT_REFLEXION=off` coupe le raisonnement partout.
 

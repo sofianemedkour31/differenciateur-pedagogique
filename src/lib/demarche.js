@@ -125,16 +125,21 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
     signaler('analyse', 'ok', 'Analyse existante réutilisée.');
   } else {
     const t = chrono();
-    signaler('analyse', 'en_cours');
+    signaler('analyse', 'en_cours', 'Cette étape peut prendre plusieurs minutes selon la disponibilité d’Albert.');
     try {
-      analyse = (await appelerApi('/api/analyser', { method: 'POST', body: { ...contexte, parcours: reglages }, timeoutMs: 300000 })).analyse;
+      const data = await appelerApi('/api/analyser', { method: 'POST', body: { ...contexte, parcours: reglages }, timeoutMs: 300000 });
+      analyse = data.analyse;
       signaler(
         'analyse',
         'ok',
-        `${pluriel(analyse.corpus.length, 'exemple vérifié', 'exemples vérifiés')}, ${pluriel(analyse.erreurs_previsibles.length, 'erreur prévisible', 'erreurs prévisibles')}.`,
+        `${pluriel(analyse.corpus.length, 'exemple vérifié', 'exemples vérifiés')}, ${pluriel(analyse.erreurs_previsibles.length, 'erreur prévisible', 'erreurs prévisibles')}.${data.meta?.reprise ? ' Analyse obtenue avec un modèle de secours après une première tentative infructueuse.' : ''}`,
         t()
       );
     } catch (e) {
+      if (['ALBERT_KEY_MISSING', 'ALBERT_KEY_REJECTED', 'ALBERT_QUOTA'].includes(e.code)) {
+        signaler('analyse', 'erreur', e.message, t());
+        throw e;
+      }
       analyse = null;
       signaler('analyse', 'erreur', `${e.message} La rédaction continue sans analyse préalable.`, t());
     }

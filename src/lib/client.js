@@ -2,9 +2,10 @@
 import { lireCleAlbert } from './reglages';
 
 export class ErreurAppel extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -42,7 +43,7 @@ export async function appelerApi(url, { method = 'GET', body, timeoutMs = 130000
     window.location.href = `/acces?suite=${encodeURIComponent(window.location.pathname + window.location.search)}`;
   }
   if (!reponse.ok) {
-    throw new ErreurAppel(data?.erreur || `Erreur ${reponse.status} du serveur.`, reponse.status);
+    throw new ErreurAppel(data?.erreur || `Erreur ${reponse.status} du serveur.`, reponse.status, data?.code);
   }
   return data;
 }

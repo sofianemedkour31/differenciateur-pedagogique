@@ -27,7 +27,7 @@ export default async function handler(req, res) {
       nom: 'critique_pedagogique',
       temperature: 0.2,
       maxTokens: 14000,
-      timeoutMs: 120000,
+      timeoutMs: 180000,
       budgetMs: 270000,
       effort: 'high',
       cle: cleAlbert(req),

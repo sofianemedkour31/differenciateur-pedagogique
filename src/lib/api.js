@@ -39,7 +39,7 @@ export function repondreErreur(res, e) {
   } else {
     console.error('[api]', e);
   }
-  res.status(status).json({ erreur: e?.message || 'Erreur inattendue sur le serveur.' });
+  res.status(status).json({ erreur: e?.message || 'Erreur inattendue sur le serveur.', ...(e?.name === 'AlbertError' ? { code: e.code } : {}) });
 }
 
 /**

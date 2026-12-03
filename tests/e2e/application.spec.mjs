@@ -150,3 +150,24 @@ test('démarche rapide : analyse, rédaction et relecture, sans conserver une an
   await expect(page.getByRole('heading', { name: 'Critique croisée', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Objectif commun')).toBeVisible();
 });
+
+test('une clé manquante arrête les appels, puis une analyse indisponible réussit avec le modèle de secours', async ({ page }) => {
+  await connexion(page);
+  const appels = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/')) appels.push(new URL(r.url()).pathname); });
+  await page.getByRole('button', { name: 'Générer les fiches', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Aucune clé Albert disponible' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Générer les fiches', exact: true })).toBeEnabled();
+  expect(appels).toEqual(['/api/analyser']);
+  await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+  await page.getByLabel('Ma clé Albert (facultatif)').fill('cle-personnelle-de-test');
+  await page.getByRole('button', { name: 'Enregistrer les réglages' }).click();
+  await page.getByLabel('Collez l’exercice tel que vous le donnez à la classe').fill('Analyse indisponible pour le test. Complète les noms au pluriel.');
+  const analyse = page.waitForResponse((r) => r.url().endsWith('/api/analyser') && r.status() === 200);
+  await page.getByRole('button', { name: 'Générer les fiches', exact: true }).click();
+  expect((await (await analyse).json()).meta.reprise).toBe(true);
+  await expect(page.getByRole('button', { name: 'Générer les fiches', exact: true })).toBeEnabled();
+  await expect(page.getByRole('tab', { name: 'Soutien', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
+  await expect(page.getByText(/Analyse obtenue avec un modèle de secours/).first()).toBeVisible();
+});

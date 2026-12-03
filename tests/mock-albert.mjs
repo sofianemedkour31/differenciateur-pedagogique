@@ -13,6 +13,10 @@ createServer(async (req, res) => {
   const photo = body.messages?.some((m) => Array.isArray(m.content));
   const nom = body.response_format?.json_schema?.name;
   const prompt = body.messages?.find((m) => m.role === 'user')?.content ?? '';
+  if (nom === 'analyse_didactique' && body.model.includes('gpt-oss') && prompt.includes('Analyse indisponible pour le test')) {
+    res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"error":"model busy"}');
+    return;
+  }
   let objet;
   if (nom === 'analyse_didactique') objet = ANALYSE_DEMO;
   else if (nom === 'critique_pedagogique') {

@@ -35,7 +35,7 @@ export default async function handler(req, res) {
           nom: 'relecture',
           temperature: 0.1,
           maxTokens,
-          timeoutMs: 120000,
+          timeoutMs: 180000,
           budgetMs: 250000,
           effort,
           cle,

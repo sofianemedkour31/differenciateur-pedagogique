@@ -1,9 +1,9 @@
 // POST /api/analyser : étape 1, analyse didactique commune à tous les parcours.
-// Confiée au modèle qui raisonne, avec un effort de raisonnement élevé.
+// Analyse concise, avec une reprise bornée sur un autre modèle en cas d’indisponibilité.
 import { cleAlbert, refuserAcces, refuserMethode, erreurValidation, repondreErreur } from '@/lib/api';
-import { chatJSON, MODELES } from '@/lib/albert';
-import { AnalyserEntree, AnalyseSchema, ANALYSE_JSON_SCHEMA } from '@/lib/schemas';
-import { systemeAnalyse, utilisateurAnalyse, VERSION_PROMPTS } from '@/lib/prompts';
+import { analyserExercice } from '@/lib/analyse';
+import { AnalyserEntree } from '@/lib/schemas';
+import { VERSION_PROMPTS } from '@/lib/prompts';
 
 export const config = { maxDuration: 300 };
 
@@ -15,24 +15,11 @@ export default async function handler(req, res) {
   const donnees = entree.data;
   const debut = Date.now();
   try {
-    const r = await chatJSON({
-      modele: MODELES.raisonnement,
-      systeme: systemeAnalyse(donnees.niveau),
-      utilisateur: utilisateurAnalyse(donnees),
-      schema: AnalyseSchema,
-      jsonSchema: ANALYSE_JSON_SCHEMA,
-      nom: 'analyse_didactique',
-      temperature: 0.4,
-      maxTokens: 12000,
-      timeoutMs: 120000,
-      budgetMs: 270000,
-      effort: 'high',
-      cle: cleAlbert(req),
-    });
+    const r = await analyserExercice(donnees, cleAlbert(req));
     const { raisonnement, ...analyse } = r.donnees;
     res.status(200).json({
       analyse,
-      meta: { modele: r.modele, reflexion: r.reflexion, brouillon: raisonnement.length, duree: Date.now() - debut, prompts: VERSION_PROMPTS },
+      meta: { modele: r.modele, reflexion: r.reflexion, reprise: r.reprise, brouillon: raisonnement.length, duree: Date.now() - debut, prompts: VERSION_PROMPTS },
     });
   } catch (e) {
     repondreErreur(res, e);
