@@ -15,9 +15,9 @@
   --color-bleu: #233b8f;
   --color-bleu-fonce: #172a6e;
   --color-bleu-voile: #e9edf8;
-  --color-soutien: #2c5c8f;
-  --color-defi: #95560a;
-  --color-accessible: #2d6a4f;
+  --color-consolider: #2c5c8f;
+  --color-entrainer: #2d6a4f;
+  --color-approfondir: #95560a;
   --color-attention: #8a5200;
   --color-attention-fond: #fff4e0;
   --color-erreur: #b3261e;
@@ -436,10 +436,6 @@
   display: flex;
   flex-direction: column;
 }
-.feuille--accessible {
-  --fiche-taille: 14pt;
-  line-height: 1.5;
-}
 .feuille__contenu {
   flex: 1 1 auto;
   min-height: 0;
@@ -548,10 +544,6 @@
   height: 6mm;
   flex: none;
 }
-.feuille--accessible .feuille__consigne svg {
-  width: 8mm;
-  height: 8mm;
-}
 .feuille__consigne .picto-num {
   font-variant-numeric: tabular-nums;
   min-width: 3mm;
@@ -591,9 +583,6 @@
   height: 1em;
   vertical-align: baseline;
 }
-.feuille--accessible .trou:not(.trou--rempli) {
-  min-width: 36mm;
-}
 .trou--rempli {
   min-width: 0;
   height: auto;
@@ -628,15 +617,16 @@
 .feuille__criteres {
   margin-top: auto;
   border-top: 0.3mm solid #111;
-  padding-top: 1.8mm;
-  font-size: 0.88em;
+  padding-top: 1.4mm;
+  font-size: 0.82em;
 }
 .feuille__criteres ul {
   list-style: none;
   padding: 0;
   margin: 0;
-  display: grid;
-  gap: 0.8mm;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6mm 4mm;
 }
 .feuille__criteres li {
   display: flex;
@@ -651,10 +641,117 @@
   flex: none;
   transform: translateY(0.3mm);
 }
+.feuille__passerelles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.5mm;
+  font-size: 0.8em;
+  line-height: 1.3;
+}
+.feuille__passerelles > section:only-child {
+  grid-column: 1 / -1;
+}
+.feuille__reprise,
+.feuille__plus-loin {
+  border: 0.3mm solid #111;
+  border-radius: 1.5mm;
+  padding: 1.6mm 2.5mm 1.8mm;
+}
+.feuille__plus-loin {
+  border-style: dashed;
+}
+.feuille__reprise h2,
+.feuille__plus-loin h2 {
+  font-size: 0.92em;
+  font-weight: 700;
+  margin: 0 0 0.6mm;
+}
+.feuille__reprise p,
+.feuille__plus-loin p {
+  margin: 0;
+}
+.feuille--adapte {
+  --fiche-taille: 14pt;
+  line-height: 1.5;
+}
+.feuille--adapte .feuille__consigne svg {
+  width: 8mm;
+  height: 8mm;
+}
+.feuille--adapte .trou:not(.trou--rempli) {
+  min-width: 36mm;
+}
 .feuille__note {
   margin: 0;
   font-size: 0.85em;
   font-style: italic;
+}
+
+/* Guide de l'enseignant : s'étend sur plusieurs pages si besoin. */
+.feuille--guide {
+  height: auto;
+  min-height: 210mm;
+  --fiche-taille: 9.5pt;
+  font-family: var(--font-sans);
+}
+.feuille--guide .feuille__contenu {
+  min-height: auto;
+}
+.guide__titre {
+  font-size: 1.05em;
+  font-weight: 700;
+  margin: 0 0 1mm;
+}
+.guide__note {
+  margin: 0.8mm 0 0;
+  font-size: 0.92em;
+  font-style: italic;
+}
+.guide__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+.guide__table th,
+.guide__table td {
+  border: 0.25mm solid #444;
+  padding: 1mm 1.4mm;
+  vertical-align: top;
+  text-align: left;
+}
+.guide__table th {
+  font-weight: 700;
+}
+.guide__table tr {
+  break-inside: avoid;
+}
+.guide__parcours {
+  display: inline-flex;
+  align-items: center;
+  gap: 1mm;
+  font-weight: 700;
+  margin-top: 0.6mm;
+}
+.guide__parcours svg {
+  width: 2.6mm;
+  height: 2.6mm;
+}
+.guide__liste {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: grid;
+  gap: 1mm;
+}
+.guide-a4 {
+  width: 297mm;
+  columns: 2;
+  column-gap: 0;
+  column-rule: 0.25mm dashed #999;
+}
+.guide-a4 .feuille--guide {
+  width: auto;
+  min-height: 0;
 }
 
 /* Marque de dépassement : visible à l'écran seulement. */

@@ -1,8 +1,9 @@
 // Éditeur structuré d'une fiche : chaque champ généré reste modifiable.
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowDown, ArrowUp, Plus, Replace, Trash2 } from 'lucide-react';
 import { BoutonIcone, Bouton, ZoneAuto } from '../ui';
 import { Picto } from './Pictogrammes';
-import { ACTIONS, BLOOM } from '@/lib/pedagogie';
+import { ACTIONS, PARCOURS, TACHES } from '@/lib/pedagogie';
 import { cleChamp, uid } from '@/lib/projet';
 
 function Section({ titre, aide, children, action }) {
@@ -46,7 +47,19 @@ const deplacer = (liste, index, sens) => {
   return copie;
 };
 
-export default function EditeurFiche({ fiche, parcours: p, onChange, signales = {} }) {
+export default function EditeurFiche({ fiche, parcours: p, onChange, signales = {}, onRemplacerItem }) {
+  const test = p === 'positionnement';
+  const [demande, setDemande] = useState(null);
+  const [enRemplacement, setEnRemplacement] = useState(null);
+  const remplacer = async (u, numero, raison) => {
+    setDemande(null);
+    setEnRemplacement(u);
+    try {
+      await onRemplacerItem(numero, raison);
+    } finally {
+      setEnRemplacement(null);
+    }
+  };
   const maj = (champ, valeur) => onChange({ ...fiche, [champ]: valeur });
   const nb = (ref) => signales[cleChamp({ p, ...ref })] || 0;
   const champ = (ref, props) => (
@@ -61,10 +74,12 @@ export default function EditeurFiche({ fiche, parcours: p, onChange, signales = 
       <Section titre="Titre et objectif">
         <div className="grid gap-2">
           {champ({ c: 'titre' }, { libelle: 'Titre', valeur: fiche.titre, onChange: (v) => maj('titre', v), multiligne: false, className: 'font-bold text-[1.05rem]' })}
-          {champ({ c: 'objectif' }, { libelle: 'Objectif pour l’élève', valeur: fiche.objectif, onChange: (v) => maj('objectif', v) })}
+          {!test && champ({ c: 'objectif' }, { libelle: 'Objectif pour l’élève', valeur: fiche.objectif, onChange: (v) => maj('objectif', v) })}
         </div>
       </Section>
 
+      {!test && (
+      <>
       <Section titre="Je me rappelle" aide="Laissez vide pour ne pas afficher d’encadré de rappel.">
         {champ({ c: 'rappel' }, { valeur: fiche.rappel, onChange: (v) => maj('rappel', v), placeholder: 'Aucun rappel sur la fiche' })}
       </Section>
@@ -92,6 +107,8 @@ export default function EditeurFiche({ fiche, parcours: p, onChange, signales = 
           <p className="px-[0.45rem] text-[0.88rem] text-gris">Pas d’exemple sur cette fiche.</p>
         )}
       </Section>
+      </>
+      )}
 
       <Section
         titre="Consigne"
@@ -135,39 +152,82 @@ export default function EditeurFiche({ fiche, parcours: p, onChange, signales = 
       <Section titre={`Items (${fiche.items.length})`}>
         <ol className="grid gap-3">
           {fiche.items.map((item, n) => (
-            <li key={item.uid} className="rounded border border-filet-clair">
+            <li key={item.uid} className={`rounded border ${item.alerte ? 'border-[#e3b35c]' : 'border-filet-clair'}`}>
               <div className="flex flex-wrap items-center gap-2 border-b border-filet-clair bg-[#f8f9fb] px-3 py-1.5">
                 <span className="font-bold tabular-nums">Item {n + 1}</span>
                 <label className="ml-2 flex items-center gap-1.5 text-[0.82rem] text-gris">
-                  Niveau visé
-                  <select
-                    className="saisie saisie--compacte w-[9.5rem]"
-                    value={item.bloom}
-                    onChange={(e) => majItem(item.uid, 'bloom', Number(e.target.value))}
-                  >
-                    {BLOOM.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.id}. {b.nom}
-                      </option>
-                    ))}
-                  </select>
+                  {test ? 'Repère le parcours' : 'L’élève doit'}
+                  {test ? (
+                    <select className="saisie saisie--compacte w-[9.5rem]" value={item.parcours} onChange={(e) => majItem(item.uid, 'parcours', e.target.value)}>
+                      {PARCOURS.map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.nom}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <select className="saisie saisie--compacte w-[8.5rem]" value={item.tache ?? 'transformer'} onChange={(e) => majItem(item.uid, 'tache', e.target.value)}>
+                      {Object.entries(TACHES).map(([id, nom]) => (
+                        <option key={id} value={id}>
+                          {nom.toLowerCase()}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </label>
-                {item.bloom_verifie && Number(item.bloom_verifie) !== Number(item.bloom) && (
-                  <span className="pastille pastille--attention" title="Niveau estimé par la critique croisée">
-                    estimé : {BLOOM.find((x) => x.id === Number(item.bloom_verifie))?.nom}
-                  </span>
-                )}
-                <div className="ml-auto flex">
+                <div className="ml-auto flex items-center">
+                  {onRemplacerItem && (
+                    <Bouton
+                      taille="petit"
+                      variante="discret"
+                      icone={Replace}
+                      chargement={enRemplacement === item.uid}
+                      disabled={Boolean(enRemplacement)}
+                      onClick={() => setDemande(demande?.uid === item.uid ? null : { uid: item.uid, raison: '' })}
+                    >
+                      Hors objectif
+                    </Bouton>
+                  )}
                   <BoutonIcone icone={ArrowUp} libelle="Monter l’item" disabled={n === 0} onClick={() => maj('items', deplacer(fiche.items, n, -1))} />
                   <BoutonIcone icone={ArrowDown} libelle="Descendre l’item" disabled={n === fiche.items.length - 1} onClick={() => maj('items', deplacer(fiche.items, n, 1))} />
                   <BoutonIcone icone={Trash2} libelle="Supprimer l’item" disabled={fiche.items.length === 1} onClick={() => maj('items', fiche.items.filter((it) => it.uid !== item.uid))} />
                 </div>
               </div>
+              {demande?.uid === item.uid && (
+                <form
+                  className="flex flex-wrap items-end gap-2 border-b border-filet-clair bg-bleu-voile px-3 py-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    remplacer(item.uid, n + 1, demande.raison);
+                  }}
+                >
+                  <label className="min-w-[14rem] flex-1 text-[0.82rem] font-semibold">
+                    Pourquoi cet item ne convient-il pas ? (facultatif)
+                    <input
+                      autoFocus
+                      className="saisie saisie--compacte mt-1 font-normal"
+                      value={demande.raison}
+                      placeholder="Exemple : il porte sur l’accord de l’adjectif, pas sur le nom."
+                      onChange={(e) => setDemande({ ...demande, raison: e.target.value })}
+                    />
+                  </label>
+                  <Bouton type="submit" taille="petit" variante="principal">
+                    Remplacer cet item
+                  </Bouton>
+                </form>
+              )}
+              {item.alerte && (
+                <p className="border-b border-filet-clair bg-attention-fond px-3 py-1.5 text-[0.84rem] text-[#5c3700]">
+                  Jugé mal aligné par la critique : {item.alerte}
+                </p>
+              )}
               <div className="grid gap-1.5 p-2">
                 {champ({ c: 'items', uid: item.uid, k: 'enonce' }, { libelle: 'Énoncé (« …… » pour la zone à compléter)', valeur: item.enonce, onChange: (v) => majItem(item.uid, 'enonce', v) })}
                 <div className="grid gap-1.5 sm:grid-cols-2">
                   {champ({ c: 'items', uid: item.uid, k: 'reponse' }, { libelle: 'Réponse attendue (corrigé)', valeur: item.reponse, onChange: (v) => majItem(item.uid, 'reponse', v) })}
-                  {champ({ c: 'items', uid: item.uid, k: 'coup_de_pouce' }, { libelle: 'Coup de pouce', valeur: item.coup_de_pouce, onChange: (v) => majItem(item.uid, 'coup_de_pouce', v), placeholder: 'Aucun' })}
+                  {test
+                    ? champ({ c: 'items', uid: item.uid, k: 'erreur_revelatrice' }, { libelle: 'Erreur révélatrice', valeur: item.erreur_revelatrice, onChange: (v) => majItem(item.uid, 'erreur_revelatrice', v) })
+                    : champ({ c: 'items', uid: item.uid, k: 'coup_de_pouce' }, { libelle: 'Coup de pouce', valeur: item.coup_de_pouce, onChange: (v) => majItem(item.uid, 'coup_de_pouce', v), placeholder: 'Aucun' })}
                 </div>
               </div>
             </li>
@@ -178,13 +238,27 @@ export default function EditeurFiche({ fiche, parcours: p, onChange, signales = 
             className="mt-3 w-full border-dashed"
             taille="petit"
             icone={Plus}
-            onClick={() => maj('items', [...fiche.items, { uid: uid(), enonce: '', reponse: '', coup_de_pouce: '', bloom: 3 }])}
+            onClick={() =>
+              maj('items', [
+                ...fiche.items,
+                test
+                  ? { uid: uid(), enonce: '', reponse: '', coup_de_pouce: '', tache: 'transformer', parcours: 'entrainer', erreur_revelatrice: '' }
+                  : { uid: uid(), enonce: '', reponse: '', coup_de_pouce: '', tache: 'transformer' },
+              ])
+            }
           >
             Ajouter un item
           </Bouton>
         )}
       </Section>
 
+      {test && (
+        <Section titre="Répartir les élèves" aide="Imprimée sur le corrigé du test.">
+          {champ({ c: 'regle_decision' }, { valeur: fiche.regle_decision, onChange: (v) => maj('regle_decision', v) })}
+        </Section>
+      )}
+
+      {!test && (
       <Section
         titre="Production écrite"
         action={
@@ -218,7 +292,56 @@ export default function EditeurFiche({ fiche, parcours: p, onChange, signales = 
           <p className="px-[0.45rem] text-[0.88rem] text-gris">Pas de production écrite sur cette fiche.</p>
         )}
       </Section>
+      )}
 
+      {!test && (
+        <Section
+          titre="Passerelles"
+          aide="« Je reprends » aide l’élève qui bloque ; « Je vais plus loin » l’amène vers le parcours suivant."
+        >
+          <div className="grid gap-3">
+            {fiche.reprise ? (
+              <div className="grid gap-1.5 rounded border border-filet-clair p-2">
+                <div className="flex items-center justify-between px-[0.45rem]">
+                  <span className="text-[0.85rem] font-bold">Je reprends</span>
+                  <Bouton variante="discret" taille="petit" icone={Trash2} onClick={() => maj('reprise', null)}>
+                    Retirer
+                  </Bouton>
+                </div>
+                {champ({ c: 'reprise', k: 'conseil' }, { libelle: 'Conseil', valeur: fiche.reprise.conseil, onChange: (v) => maj('reprise', { ...fiche.reprise, conseil: v }) })}
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {champ({ c: 'reprise', k: 'exemple_enonce' }, { libelle: 'Exemple', valeur: fiche.reprise.exemple_enonce, onChange: (v) => maj('reprise', { ...fiche.reprise, exemple_enonce: v }) })}
+                  {champ({ c: 'reprise', k: 'exemple_reponse' }, { libelle: 'Sa réponse', valeur: fiche.reprise.exemple_reponse, onChange: (v) => maj('reprise', { ...fiche.reprise, exemple_reponse: v }) })}
+                </div>
+              </div>
+            ) : (
+              <Bouton variante="discret" taille="petit" icone={Plus} className="justify-self-start" onClick={() => maj('reprise', { conseil: '', exemple_enonce: '', exemple_reponse: '' })}>
+                Ajouter « Je reprends »
+              </Bouton>
+            )}
+            {fiche.plus_loin ? (
+              <div className="grid gap-1.5 rounded border border-dashed border-filet p-2">
+                <div className="flex items-center justify-between px-[0.45rem]">
+                  <span className="text-[0.85rem] font-bold">Je vais plus loin</span>
+                  <Bouton variante="discret" taille="petit" icone={Trash2} onClick={() => maj('plus_loin', null)}>
+                    Retirer
+                  </Bouton>
+                </div>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {champ({ c: 'plus_loin', k: 'enonce' }, { libelle: 'Énoncé', valeur: fiche.plus_loin.enonce, onChange: (v) => maj('plus_loin', { ...fiche.plus_loin, enonce: v }) })}
+                  {champ({ c: 'plus_loin', k: 'reponse' }, { libelle: 'Réponse attendue', valeur: fiche.plus_loin.reponse, onChange: (v) => maj('plus_loin', { ...fiche.plus_loin, reponse: v }) })}
+                </div>
+              </div>
+            ) : (
+              <Bouton variante="discret" taille="petit" icone={Plus} className="justify-self-start" onClick={() => maj('plus_loin', { enonce: '', reponse: '' })}>
+                Ajouter « Je vais plus loin »
+              </Bouton>
+            )}
+          </div>
+        </Section>
+      )}
+
+      {!test && (
       <Section
         titre="J’ai réussi si…"
         action={
@@ -238,6 +361,7 @@ export default function EditeurFiche({ fiche, parcours: p, onChange, signales = 
           ))}
         </ul>
       </Section>
+      )}
     </div>
   );
 }

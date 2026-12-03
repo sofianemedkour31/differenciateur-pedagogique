@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { Copy, Download, FolderDown, FolderUp, Search, Trash2 } from 'lucide-react';
+import { Copy, Download, FolderDown, FolderUp, Search, Star, Trash2 } from 'lucide-react';
 import Coque from '@/components/Coque';
 import { Alerte, Bouton } from '@/components/ui';
 import { SymboleParcours } from '@/components/fiche/Pictogrammes';
@@ -12,6 +12,7 @@ import {
   dupliquerFiche,
   exporterBibliotheque,
   exporterFiche,
+  basculerReference,
   importerDonnees,
   listerFiches,
   supprimerFiche,
@@ -67,8 +68,9 @@ export default function Bibliotheque() {
           <div>
             <h1 className="text-2xl font-bold">Ma bibliothèque</h1>
             <p className="mt-1 max-w-2xl text-gris">
-              Les fiches sont enregistrées dans ce navigateur, sur cet ordinateur. Pour les garder en sécurité ou les
-              transmettre à un collègue, exportez-les en fichier JSON.
+              Les séances sont enregistrées dans ce navigateur, sur cet ordinateur. Pour les garder en sécurité ou les
+              transmettre à un collègue, exportez-les en fichier JSON. Marquez vos meilleures fiches comme modèles :
+              elles guideront les prochaines générations sur des notions proches.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -124,7 +126,8 @@ export default function Bibliotheque() {
                   </Link>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-[0.84rem] text-gris">
                     {f.niveau && <span className="pastille">{f.niveau}</span>}
-                    {PARCOURS.filter((p) => f.parcours?.includes(p.id)).map((p) => (
+                    {f.reference && <span className="pastille pastille--ok">Fiche de référence</span>}
+                    {PARCOURS.filter((p) => f.documents?.includes(p.id)).map((p) => (
                       <span key={p.id} className="inline-flex items-center gap-1">
                         <SymboleParcours forme={p.symbole} className="h-2.5 w-2.5" />
                         {p.nom}
@@ -148,6 +151,20 @@ export default function Bibliotheque() {
                     <Link href={`/?id=${f.id}`} className="bouton bouton--secondaire bouton--petit">
                       Ouvrir
                     </Link>
+                    <Bouton
+                      taille="petit"
+                      variante="discret"
+                      icone={Star}
+                      aria-pressed={Boolean(f.reference)}
+                      title="Une fiche de référence sert de modèle au rédacteur pour les notions proches."
+                      onClick={() => {
+                        const r = basculerReference(f.id);
+                        rafraichir();
+                        notifier(r ? 'Fiche marquée comme référence : elle servira de modèle.' : 'Fiche retirée des références.', 'ok');
+                      }}
+                    >
+                      {f.reference ? 'Ne plus utiliser comme modèle' : 'Utiliser comme modèle'}
+                    </Bouton>
                     <Bouton
                       taille="petit"
                       variante="discret"

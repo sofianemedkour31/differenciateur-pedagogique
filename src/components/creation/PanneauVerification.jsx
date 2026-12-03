@@ -2,7 +2,7 @@
 import { Check, Eye, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { Alerte, Bouton } from '../ui';
 import { SymboleParcours } from '../fiche/Pictogrammes';
-import { PARCOURS } from '@/lib/pedagogie';
+import { ORDRE_DOCUMENTS, infoDocument } from '@/lib/pedagogie';
 import { analyserCle, libelleChamp, lireChamp } from '@/lib/projet';
 
 const TYPES = {
@@ -71,7 +71,7 @@ export default function PanneauVerification({ projet, controles, relecture, onRe
           <ul className="divide-y divide-filet-clair">
             {controles.map((c, n) => (
               <li key={n} className="flex items-start gap-3 px-5 py-3 text-[0.92rem]">
-                <SymboleParcours forme={PARCOURS.find((p) => p.id === c.parcours).symbole} className="mt-1.5 h-2.5 w-2.5 flex-none text-gris" />
+                <SymboleParcours forme={infoDocument(c.parcours)?.symbole} className="mt-1.5 h-2.5 w-2.5 flex-none text-gris" />
                 <span className="flex-1">{c.message}</span>
                 {c.cle && (
                   <Bouton taille="petit" variante="discret" icone={Eye} onClick={() => onVoir(c.cle)}>
@@ -84,14 +84,14 @@ export default function PanneauVerification({ projet, controles, relecture, onRe
         </section>
       )}
 
-      {PARCOURS.map((p) => {
+      {ORDRE_DOCUMENTS.map(infoDocument).map((p) => {
         const liste = ouverts.filter((s) => s.parcours === p.id);
         if (!liste.length) return null;
         return (
           <section key={p.id} className="panneau">
             <h3 className="flex items-center gap-2 border-b border-filet px-5 py-3 font-bold">
-              <SymboleParcours forme={p.symbole} className="h-3 w-3" />
-              Parcours {p.nom} ({liste.length})
+              {p.symbole && <SymboleParcours forme={p.symbole} className="h-3 w-3" />}
+              {p.id === 'positionnement' ? p.nom : `Parcours ${p.nom}`} ({liste.length})
             </h3>
             <ul className="divide-y divide-filet-clair">
               {liste.map((s) => (

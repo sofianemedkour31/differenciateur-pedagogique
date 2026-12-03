@@ -4,8 +4,8 @@ import { analyserExercice } from '../src/lib/analyse.js';
 import { MODELES } from '../src/lib/albert.js';
 import { ANALYSE_DEMO, EXERCICE_EXEMPLE } from '../src/lib/exemple.js';
 
-const donnees = { source: EXERCICE_EXEMPLE, notion: '', lecon: '', niveau: 'CE2',
-  parcours: [{ type: 'soutien', bloom: 3, etayage: 'fort', nbItems: 5 }] };
+const donnees = { objectif: 'Écrire au pluriel les noms terminés par -al.', source: EXERCICE_EXEMPLE, notion: '', lecon: '', niveau: 'CE2',
+  parcours: [{ type: 'consolider', bloom: 3, etayage: 'fort', nbItems: 5 }] };
 const reponse = () => Response.json({ choices: [{ message: { content: JSON.stringify({ ...ANALYSE_DEMO, raisonnement: '' }) }, finish_reason: 'stop' }] });
 
 test('analyse : un dépassement du délai utilise un autre modèle dans le budget restant', async () => {
@@ -24,7 +24,7 @@ test('analyse : un dépassement du délai utilise un autre modèle dans le budge
   try {
     const r = await analyserExercice(donnees, 'cle-de-test');
     assert.equal(r.reprise, true);
-    assert.equal(r.donnees.objectif, ANALYSE_DEMO.objectif);
+    assert.equal(r.donnees.objectif_eleve, ANALYSE_DEMO.objectif_eleve);
     assert.equal(corps.length, 2);
     assert.equal(corps[0].model, MODELES.raisonnement);
     assert.equal(corps[0].reasoning_effort, 'medium');

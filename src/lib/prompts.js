@@ -1,93 +1,113 @@
-// Prompts envoyés à Albert, étape par étape. Modifier ici pour ajuster la démarche pédagogique.
-import { ACTION_IDS, ACTIONS, bloomParId, etayageParId, parcoursParId } from './pedagogie';
+// Prompts envoyés à Albert, étape par étape.
+// Modifier ici pour ajuster la démarche pédagogique et didactique.
+import { ACTION_IDS, ACTIONS, PARCOURS, TACHE_IDS, TACHES, parcoursParId } from './pedagogie';
 
-export const VERSION_PROMPTS = 'v4.3';
-
-const decrireReglage = (r) => {
-  const b = bloomParId(r.bloom);
-  return `niveau de Bloom visé ${b.id} – ${b.nom} (${b.verbes}), étayage ${etayageParId(r.etayage).nom.toLowerCase()}, ${r.nbItems} items`;
-};
+export const VERSION_PROMPTS = 'v5.0-integre';
 
 const bloc = (titre, contenu) => `${titre}\n"""\n${contenu}\n"""`;
 
-const CONTEXTE = ({ source, notion, lecon, niveau }) => `${bloc('EXERCICE DE DÉPART', source)}
+/** Les variables didactiques d'un parcours, en texte. */
+export function decrireParcours(r) {
+  const p = parcoursParId(r.type);
+  const v = p.variables;
+  return `${p.nom} (« ${p.id} ») — ${p.pourQui}
+  contexte : ${v.contexte} ; exceptions : ${v.exceptions} ; tâche : ${v.tache} ; étayage : ${v.etayage} ; justification : ${v.justification} ; ${r.nbItems} items.`;
+}
 
-NOTION : ${notion || "à déduire de l'exercice de départ"}
-CLASSE : ${niveau}
+const TABLEAU_PARCOURS = PARCOURS.map((p) => decrireParcours({ type: p.id, nbItems: p.defaut.nbItems }).replace(/ ; \d+ items\.$/, '.')).join('\n');
 
-${bloc('LEÇON DE LA CLASSE', lecon || 'Aucune leçon fournie.')}`;
+const CONTEXTE = (d) => `${bloc('OBJECTIF DE SÉANCE, FIXÉ PAR L’ENSEIGNANT (à ne jamais modifier, élargir ni réduire)', d.objectif)}
+${d.competence ? `COMPÉTENCE DU PROGRAMME : ${d.competence}\n` : ''}${bloc('HORS PÉRIMÈTRE AUJOURD’HUI (à ne jamais faire travailler)', d.perimetre || 'Rien de précisé : reste strictement sur l’objectif.')}
+
+${bloc('EXERCICE DE DÉPART', d.source)}
+
+NOTION : ${d.notion || "à déduire de l'objectif"}
+CLASSE : ${d.niveau}
+
+${bloc('LEÇON DE LA CLASSE', d.lecon || 'Aucune leçon fournie.')}`;
+
+const PRINCIPES = `PRINCIPES DIDACTIQUES (impératifs)
+1. L'objectif de séance est celui de l'enseignant. Tous les documents le servent, et seulement lui.
+2. Chaque item exige d'appliquer la règle de l'objectif. Un item que l'on peut réussir sans elle (recopie, devinette, sens commun, autre notion) est interdit.
+3. Rien de ce qui est hors périmètre n'apparaît, même en exemple.
+4. Différencier, c'est faire varier les variables didactiques d'une même tâche (contexte, fréquence des mots, exceptions, étayage, justification), pas changer d'activité.`;
+
+const REGLES_LANGUE = (niveau) => `RÈGLES DE LANGUE
+- Langue irréprochable : orthographe, accords, ponctuation, typographie française (« : » précédé d'une espace, guillemets « »).
+- Terminologie des programmes : nom, déterminant, adjectif, verbe, pronom, groupe nominal, sujet, complément du verbe, complément de phrase, radical, terminaison, infinitif.
+- Phrases adaptées à des élèves de ${niveau} : vocabulaire courant, situations familières, aucun stéréotype.`;
 
 /** Analyse sous forme de texte, pour l'injecter dans les étapes suivantes. */
 export function analyseEnTexte(a, parcours = null) {
-  if (!a) return 'Aucune analyse préalable disponible : fais-la toi-même dans « raisonnement ».';
+  if (!a) return 'Aucune analyse préalable : fais-la toi-même dans « raisonnement ».';
   const plan = parcours ? a.plans.find((p) => p.parcours === parcours) : null;
-  const lignes = [
-    `Objectif commun (à reprendre mot pour mot) : ${a.objectif}`,
+  return [
+    `Objectif formulé pour l'élève : ${a.objectif_eleve}`,
     `Règle : ${a.regle}`,
-    a.exceptions.length ? `Exceptions retenues pour ce niveau : ${a.exceptions.join(' ; ')}` : 'Exceptions : aucune à ce niveau.',
-    a.prerequis.length ? `Prérequis : ${a.prerequis.join(' ; ')}` : '',
-    a.erreurs_previsibles.length ? `Erreurs prévisibles des élèves : ${a.erreurs_previsibles.join(' ; ')}` : '',
-    'Corpus vérifié (entrée → réponse juste [cas]) :',
-    ...a.corpus.map((c) => `- ${c.entree} → ${c.sortie} [${c.cas}]${c.remarque ? ` (${c.remarque})` : ''}`),
+    a.exceptions.length ? `Exceptions du niveau : ${a.exceptions.join(' ; ')}` : 'Exceptions : aucune à ce niveau.',
+    a.hors_perimetre.length ? `Hors périmètre : ${a.hors_perimetre.join(' ; ')}` : '',
+    a.erreurs.length ? `Erreurs typiques : ${a.erreurs.map((e) => `${e.erreur}${e.exemple ? ` (${e.exemple})` : ''}`).join(' ; ')}` : '',
+    'Corpus vérifié (entrée → réponse juste [cas, fréquence]) :',
+    ...a.corpus.map((c) => `- ${c.entree} → ${c.sortie} [${c.cas}, ${c.frequence}]${c.remarque ? ` (${c.remarque})` : ''}`),
     a.vigilance.length ? `Points de vigilance : ${a.vigilance.join(' ; ')}` : '',
-  ];
-  if (plan) {
-    lignes.push(
-      `Plan pour ce parcours : ${plan.intention}`,
-      plan.types_items.length ? `Types d'items prévus : ${plan.types_items.join(' ; ')}` : '',
-      `Étayage prévu : ${plan.etayage}`
-    );
-  }
-  return lignes.filter(Boolean).join('\n');
+    plan
+      ? `Plan retenu pour ce parcours : ${plan.intention}\n  contexte : ${plan.contexte} ; exceptions : ${plan.exceptions} ; tâche : ${plan.tache} ; étayage : ${plan.etayage}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 /** Fiche sous forme de texte, numérotée comme sur la feuille. */
-export function ficheEnTexte(fiche) {
-  const l = [`Titre : ${fiche.titre}`, `Objectif : ${fiche.objectif}`, `Rappel : ${fiche.rappel || '(aucun)'}`];
-  l.push(fiche.exemple ? `Exemple résolu : ${fiche.exemple.enonce} → ${fiche.exemple.reponse}` : 'Exemple résolu : (aucun)');
-  l.push('Consigne :', ...fiche.consigne.map((e, n) => `  étape ${n + 1} [${ACTIONS[e.action] ?? e.action}] ${e.texte}`));
+export function ficheEnTexte(f) {
+  const l = [`Titre : ${f.titre}`, `Objectif : ${f.objectif || ''}`, `Rappel : ${f.rappel || '(aucun)'}`];
+  l.push(f.exemple ? `Exemple résolu : ${f.exemple.enonce} → ${f.exemple.reponse}` : 'Exemple résolu : (aucun)');
+  l.push('Consigne :', ...f.consigne.map((e, n) => `  étape ${n + 1} [${ACTIONS[e.action] ?? e.action}] ${e.texte}`));
   l.push(
     'Items :',
-    ...fiche.items.map(
+    ...f.items.map(
       (it, n) =>
-        `  item ${n + 1} (Bloom déclaré ${it.bloom}) énoncé : ${it.enonce} | réponse attendue : ${it.reponse} | coup de pouce : ${it.coup_de_pouce || '(aucun)'}`
+        `  item ${n + 1} [${TACHES[it.tache] ?? it.tache ?? '?'}] énoncé : ${it.enonce} | réponse attendue : ${it.reponse} | coup de pouce : ${it.coup_de_pouce || '(aucun)'}`
     )
   );
-  l.push(fiche.production ? `Production écrite : ${fiche.production.consigne} (${fiche.production.lignes} lignes)` : 'Production écrite : (aucune)');
-  l.push(`Critères de réussite : ${fiche.criteres.join(' ; ')}`);
+  l.push(f.production ? `Production écrite : ${f.production.consigne} (${f.production.lignes} lignes)` : 'Production écrite : (aucune)');
+  l.push(f.plus_loin ? `Je vais plus loin : ${f.plus_loin.enonce} → ${f.plus_loin.reponse}` : 'Je vais plus loin : (aucun)');
+  l.push(
+    f.reprise
+      ? `Je reprends : ${f.reprise.conseil}${f.reprise.exemple_enonce ? ` Exemple : ${f.reprise.exemple_enonce} → ${f.reprise.exemple_reponse}` : ''}`
+      : 'Je reprends : (aucun)'
+  );
+  l.push(`Critères de réussite : ${(f.criteres ?? []).join(' ; ')}`);
   return l.join('\n');
 }
-
-const REGLES_LANGUE = (niveau) => `- Langue irréprochable : orthographe, accords, ponctuation et typographie française (« : » précédé d'une espace, guillemets « »).
-- Terminologie des programmes de l'école : nom, déterminant, adjectif, verbe, pronom, groupe nominal, sujet, complément du verbe, complément de phrase, radical, terminaison, infinitif. Pas de « complément circonstanciel ».
-- Phrases et exemples adaptés à des élèves de ${niveau} : vocabulaire courant, situations familières, aucun stéréotype.`;
 
 // ---------------------------------------------------------------------------
 // Étape 1 : analyse didactique
 // ---------------------------------------------------------------------------
 
 export function systemeAnalyse(niveau) {
-  return `Tu es didacticien du français, spécialiste de l'étude de la langue à l'école élémentaire, et conseiller pédagogique. Avant que des fiches différenciées soient rédigées, tu analyses l'exercice de départ pour une classe de ${niveau}. Ton analyse servira de référence aux rédacteurs : elle doit être exacte, précise et vérifiée. Tu réponds uniquement avec l'objet JSON demandé.`;
+  return `Tu es didacticien du français, spécialiste de l'étude de la langue à l'école élémentaire. Avant que des fiches différenciées soient rédigées pour une classe de ${niveau}, tu analyses l'objectif de séance et l'exercice de départ. Ton analyse sert de référence à tous les rédacteurs : elle doit être exacte et vérifiée. Tu réponds uniquement avec l'objet JSON demandé.`;
 }
 
-export function utilisateurAnalyse(donnees) {
-  const plans = donnees.parcours
-    .map((r) => `- ${parcoursParId(r.type).nom} (« ${r.type} ») : ${decrireReglage(r)}. ${parcoursParId(r.type).description}`)
-    .join('\n');
-  return `${CONTEXTE(donnees)}
+export function utilisateurAnalyse(d) {
+  return `${CONTEXTE(d)}
 
-PARCOURS DEMANDÉS
-${plans}
+${PRINCIPES}
+
+LES TROIS PARCOURS ET LEURS VARIABLES DIDACTIQUES
+${TABLEAU_PARCOURS}
+Parcours demandés : ${d.parcours.map((r) => `${parcoursParId(r.type).nom} (${r.nbItems} items)`).join(', ')}.
 
 TA MISSION
-1. Identifie la notion, les difficultés et les exceptions adaptées à la classe de ${donnees.niveau}. Vérifie chaque réponse du corpus. Ne développe pas de brouillon dans la réponse : « raisonnement » reste une chaîne vide ; donne directement l’analyse structurée.
-2. « objectif » : un seul objectif, commun à tous les parcours, observable, qui commence par « Je suis capable de ».
-3. « regle » : la règle exacte, formulée pour des élèves de ${donnees.niveau}. Si une leçon de la classe est fournie, reprends ses formulations.
-4. « exceptions », « prerequis », « erreurs_previsibles », « vigilance » : listes courtes et concrètes.
-5. « corpus » : 6 à 8 exemples courts dont la réponse est certaine, qui couvrent les cas réguliers, les exceptions retenues et quelques pièges. « entree » est ce que l'élève reçoit, « sortie » la réponse juste. N'y mets que des formes dont tu es absolument sûr : en cas de doute, écarte l'exemple.
-6. « plans » : pour chaque parcours demandé, ce qui le distingue des autres (intention), les types d'items et l'étayage concret. Le parcours Défi doit exiger davantage que le Soutien ; le Soutien doit tout de même amener l'élève à appliquer la règle.
+1. « raisonnement » : vérifications synthétiques, sans développer de long brouillon. Que doit exactement savoir faire l'élève à la fin de la séance ? Quelle règle le permet ? Qu'est-ce qui fait difficulté à ce niveau ? Quelles notions voisines faut-il tenir à l'écart ? Vérifie une à une les réponses de ton corpus.
+2. « objectif_eleve » : l'objectif de l'enseignant reformulé pour l'élève, en commençant par « Je suis capable de ». Fidèle : rien d'ajouté, rien d'enlevé.
+3. « regle » : la règle exacte, pour des élèves de ${d.niveau}. Si une leçon est fournie, reprends ses formulations.
+4. « exceptions » : seulement celles qui sont au programme de ce niveau et dans le périmètre. « hors_perimetre » : ce que les rédacteurs ne doivent pas faire travailler (ce que l'enseignant a exclu, et les notions voisines qui feraient dériver).
+5. « erreurs » : 3 à 6 erreurs typiques d'élèves sur cet objectif. Pour chacune : un exemple d'erreur réelle, ce qu'elle révèle de la compréhension de l'élève, une remédiation concrète, et le parcours qui convient à l'élève qui la commet.
+6. « corpus » : 6 à 8 exemples dont la réponse est certaine, tous dans le périmètre : des mots fréquents et des mots plus rares, des cas réguliers, les exceptions retenues, quelques pièges. « entree » est ce que l'élève reçoit, « sortie » la réponse juste. En cas de doute, écarte l'exemple.
+7. « plans » : pour chaque parcours demandé, décline ses variables didactiques pour cette notion précise (contexte, exceptions, tâche, étayage) et résume son intention. La tâche reste celle de l'exercice de départ, rendue plus accessible (Consolider) ou plus exigeante (Approfondir).
 
-${REGLES_LANGUE(donnees.niveau)}`;
+${REGLES_LANGUE(d.niveau)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -95,55 +115,101 @@ ${REGLES_LANGUE(donnees.niveau)}`;
 // ---------------------------------------------------------------------------
 
 export function systemeGeneration(niveau) {
-  return `Tu es conseiller pédagogique en école élémentaire et spécialiste de l'étude de la langue. Tu rédiges une fiche d'exercices différenciée pour une classe de ${niveau}, imprimée au format A5 (une seule page). Tu t'appuies sur l'analyse didactique fournie, qui a été vérifiée.
+  return `Tu es conseiller pédagogique en école élémentaire, spécialiste de l'étude de la langue. Tu rédiges une fiche d'exercices pour une classe de ${niveau}, imprimée au format A5 (une seule page), à partir d'une analyse didactique vérifiée.
 
-Règles impératives :
+${PRINCIPES}
+
 ${REGLES_LANGUE(niveau)}
-- Chaque réponse attendue est juste et vérifiable. Si un item admet plusieurs réponses, donne-les toutes dans « reponse », séparées par « / ».
+
+CONTRAINTES DE FICHE
+- Chaque réponse attendue est juste et vérifiable. Si plusieurs réponses sont possibles, donne-les toutes, séparées par « / ».
 - L'énoncé d'un item ne contient jamais sa réponse. Les zones à compléter s'écrivent « …… ».
-- La fiche tient sur une page A5 (environ 18 lignes de texte en tout) : consignes courtes. Les items sans zone « …… » reçoivent des lignes d'écriture : avec une production écrite, limite-toi à 4 items.
+- La fiche tient sur une page A5 (environ 18 lignes de texte en tout, encadrés compris). Les items sans « …… » reçoivent une ligne d'écriture. Avec une production écrite, 4 items au plus. Les passerelles et le rappel tiennent chacun en deux phrases courtes.
 - Tutoie l'élève, consignes à l'impératif.
-- Réponds uniquement avec l'objet JSON demandé, sans texte autour.`;
+- Réponds uniquement avec l'objet JSON demandé.`;
 }
 
 const CONSIGNES_PARCOURS = {
-  soutien: `Parcours de soutien, pour les élèves qui ont besoin d'appui. Garde-fou : au moins deux items demandent d'appliquer la règle (Bloom 3 ou plus). Une exception n'apparaît dans les items que si elle figure dans « rappel ». « production » vaut null.`,
-  defi: `Parcours de défi, pour les élèves qui maîtrisent la règle de base. Intègre des exceptions ou des cas limites et demande de justifier au moins une réponse (la justification attendue figure dans « reponse »). « production » : obligatoire si le niveau visé est 6 (Créer), sinon facultative ; 2 à 4 lignes, avec une contrainte d'écriture précise.`,
-  accessible: `Parcours accessible (ULIS, besoins éducatifs particuliers), rédigé en FALC : phrases de 10 mots au plus, vocabulaire très courant, aucune négation, aucun pronom ambigu ; consigne en 2 ou 3 étapes, un seul verbe d'action par étape ; items très courts, un seul geste par item, au moins la moitié en application (Bloom 3) ; exemple résolu obligatoire ; coup de pouce très court pour chaque item ; « objectif » reformule l'objectif commun en commençant par « Je sais » ; « production » vaut null.`,
+  consolider: `- Entrée par des items de reconnaissance ou de choix, puis au moins deux items où l'élève transforme ou complète lui-même.
+- Mots isolés et très fréquents ; aucune exception, aucun piège.
+- Exemple résolu obligatoire, rappel complet, coup de pouce pour chaque item.
+- « production » vaut null.`,
+  entrainer: `- Garde la tâche de l'exercice de départ, sur des groupes nominaux ou des phrases courtes.
+- Seulement les exceptions de la leçon (ou celles de l'analyse si aucune leçon n'est fournie).
+- Rappel bref, exemple résolu facultatif, coups de pouce seulement sur les items difficiles.
+- Un ou deux items demandent de justifier (la justification attendue figure dans « reponse »).
+- « production » vaut null.`,
+  approfondir: `- Même règle, dans des phrases et un court texte, avec des mots moins fréquents, toutes les exceptions du niveau et des cas limites.
+- Items de correction et de justification (la justification attendue figure dans « reponse »).
+- Aucun exemple, aucun coup de pouce, rappel vide.
+- « production » : 2 ou 3 lignes de réinvestissement, avec une contrainte qui oblige à appliquer la règle de l'objectif.`,
 };
 
-export function utilisateurGeneration(donnees) {
-  const { parcours: r, analyse } = donnees;
-  const p = parcoursParId(r.type);
-  const b = bloomParId(r.bloom);
-  const e = etayageParId(r.etayage);
-  return `${CONTEXTE(donnees)}
+const CONSIGNES_PASSERELLES = {
+  consolider: `- « plus_loin » : un item du niveau S'entraîner (même règle, dans un groupe nominal ou une phrase), pour l'élève qui a tout réussi.
+- « reprise » vaut null (la fiche offre déjà tout l'étayage).`,
+  entrainer: `- « plus_loin » : un item du niveau Approfondir (une exception ou une correction justifiée), pour l'élève qui a tout réussi.
+- « reprise » : pour l'élève qui bloque, un conseil court qui renvoie à la règle, et un exemple résolu très simple (mot isolé fréquent).`,
+  approfondir: `- « plus_loin » : un cas limite plus exigeant, toujours sur la règle de l'objectif.
+- « reprise » : pour l'élève qui bloque, un conseil court et un exemple résolu dans une phrase simple.`,
+};
 
-${bloc('ANALYSE DIDACTIQUE', analyseEnTexte(analyse, r.type))}
+export function utilisateurGeneration(d) {
+  const r = d.parcours;
+  return `${CONTEXTE(d)}
 
-PARCOURS À RÉDIGER : ${p.nom.toUpperCase()}
+${bloc('ANALYSE DIDACTIQUE', analyseEnTexte(d.analyse, r.type))}
+${d.reference ? `\n${bloc('FICHE DE RÉFÉRENCE VALIDÉE PAR L’ENSEIGNANT (imite sa structure, sa longueur et son niveau d’exigence ; ne recopie pas ses items)', d.reference)}\n` : ''}
+PARCOURS À RÉDIGER
+${decrireParcours(r)}
 ${CONSIGNES_PARCOURS[r.type]}
-Niveau de Bloom visé : ${b.id} – ${b.nom} (${b.verbes}). ${b.consigne}
-Au moins la moitié des items vise ce niveau ; les premiers peuvent viser un niveau inférieur pour entrer dans la tâche.
-${e.consigne}
-Nombre d'items : ${r.nbItems}.
+${d.passerelles ? `PASSERELLES\n${CONSIGNES_PASSERELLES[r.type]}` : '« plus_loin » et « reprise » valent null.'}
 
 DÉMARCHE
-1. Dans « raisonnement », écris d'abord ton plan : pour chaque item, ce que l'élève fait réellement, la forme visée, la réponse et pourquoi elle est juste, son niveau de Bloom réel. Puise en priorité dans le corpus vérifié ; pour tout nouvel exemple, vérifie la réponse. Contrôle ensuite que la fiche tient sur une page A5.
-2. Rédige la fiche. Reprends l'objectif commun mot pour mot${r.type === 'accessible' ? ' (reformulé en FALC, en commençant par « Je sais »)' : ''}.
+1. Dans « raisonnement », écris d'abord ton plan : pour chaque item, ce que l'élève fait, la forme visée, la réponse et pourquoi elle est juste, et la preuve qu'on ne peut pas réussir l'item sans appliquer la règle de l'objectif. Puise d'abord dans le corpus vérifié. Vérifie ensuite que la fiche tient sur une page A5.
+2. Rédige la fiche. « objectif » reprend mot pour mot l'objectif formulé pour l'élève. « tache » indique ce que l'élève fait dans chaque item : ${TACHE_IDS.join(', ')}.
 
 FORMAT DE RÉPONSE (objet JSON) :
 {
   "raisonnement": "ton plan et tes vérifications",
-  "titre": "nom de la notion, 6 mots maximum, sans les mots soutien, défi ou accessible",
+  "titre": "nom de la notion, 6 mots maximum, sans nom de parcours",
   "objectif": "…",
-  "rappel": "la règle à retenir en 1 à 3 phrases avec un exemple, ou chaîne vide",
-  "exemple": { "enonce": "un item résolu de la même forme que les items", "reponse": "sa réponse" } ou null,
+  "rappel": "la règle en 1 à 3 phrases avec un exemple, ou chaîne vide",
+  "exemple": { "enonce": "…", "reponse": "…" } ou null,
   "consigne": [ { "action": "un verbe parmi : ${ACTION_IDS.join(', ')}", "texte": "une étape" } ],
-  "items": [ { "enonce": "énoncé avec « …… »", "reponse": "réponse attendue", "coup_de_pouce": "indice court ou chaîne vide", "bloom": 3 } ],
-  "production": { "consigne": "consigne d'écriture avec sa contrainte", "lignes": 3 } ou null,
+  "items": [ { "enonce": "…", "reponse": "…", "coup_de_pouce": "… ou chaîne vide", "tache": "transformer" } ],
+  "production": { "consigne": "…", "lignes": 3 } ou null,
+  "plus_loin": { "enonce": "…", "reponse": "…" } ou null,
+  "reprise": { "conseil": "…", "exemple_enonce": "…", "exemple_reponse": "…" } ou null,
   "criteres": [ "1 à 3 critères de réussite : « J'ai … »" ]
 }`;
+}
+
+// ---------------------------------------------------------------------------
+// Étape 2 bis : test de positionnement
+// ---------------------------------------------------------------------------
+
+export function utilisateurPositionnement(d) {
+  return `${CONTEXTE(d)}
+
+${bloc('ANALYSE DIDACTIQUE', analyseEnTexte(d.analyse))}
+
+${PRINCIPES}
+
+LES PARCOURS ENTRE LESQUELS RÉPARTIR LES ÉLÈVES
+${d.parcours.map((r) => decrireParcours(r)).join('\n')}
+
+TA MISSION : un test de positionnement court, passé en début de séance, sans aide.
+- 4 ou 5 items très courts, tous sur la règle de l'objectif, du plus simple au plus exigeant.
+- Chaque item discrimine un niveau : « parcours » indique le parcours auquel l'item correspond (consolider : cas fréquent et régulier en mot isolé ; entrainer : même règle dans une phrase ; approfondir : exception ou justification).
+- « erreur_revelatrice » : l'erreur que l'on observera chez un élève qui a besoin de ce parcours, et ce qu'elle indique.
+- « regle_decision » : une règle simple et explicite pour l'enseignant, par exemple « Items 1 et 2 non réussis : Consolider. Items 1 et 2 réussis, 3 ou 4 non réussi : S'entraîner. Tout réussi : Approfondir. »
+- « titre » commence par « Avant de commencer : ». Consigne en 1 ou 2 étapes.
+Dans « raisonnement », vérifie chaque réponse et justifie le pouvoir discriminant de chaque item.
+
+${REGLES_LANGUE(d.niveau)}
+
+Réponds uniquement avec l'objet JSON demandé (raisonnement, titre, consigne, items, regle_decision).`;
 }
 
 // ---------------------------------------------------------------------------
@@ -151,83 +217,142 @@ FORMAT DE RÉPONSE (objet JSON) :
 // ---------------------------------------------------------------------------
 
 export function systemeCritique(niveau) {
-  return `Tu es inspecteur de l'Éducation nationale, spécialiste de l'étude de la langue et de la différenciation. Tu n'as pas rédigé ces fiches pour une classe de ${niveau}. Ton rôle est de trouver ce qui ne va pas avant qu'elles n'arrivent devant les élèves. Tu es exigeant et précis, sans inventer de problème. Tu réponds uniquement avec l'objet JSON demandé.`;
+  return `Tu es inspecteur de l'Éducation nationale, spécialiste de l'étude de la langue et de la différenciation. Tu n'as pas rédigé ces fiches pour une classe de ${niveau}. Tu dois trouver ce qui ne va pas avant qu'elles n'arrivent devant les élèves. Tu es exigeant et précis, sans inventer de problème. Tu réponds uniquement avec l'objet JSON demandé.`;
 }
 
-export function utilisateurCritique({ fiches, reglages, analyse, portee, ...contexte }) {
-  const textes = reglages
-    .filter((r) => fiches[r.type])
-    .map((r) => `=== PARCOURS ${parcoursParId(r.type).nom.toUpperCase()} (« ${r.type} ») : ${decrireReglage(r)} ===\n${ficheEnTexte(fiches[r.type])}`)
+export function utilisateurCritique(d) {
+  const textes = d.reglages
+    .filter((r) => d.fiches[r.type])
+    .map((r) => `=== ${decrireParcours(r)}\n${ficheEnTexte(d.fiches[r.type])}`)
     .join('\n\n');
-  return `${CONTEXTE(contexte)}
+  return `${CONTEXTE(d)}
 
-${bloc('ANALYSE DIDACTIQUE DE RÉFÉRENCE', analyseEnTexte(analyse))}
+${bloc('ANALYSE DIDACTIQUE DE RÉFÉRENCE', analyseEnTexte(d.analyse))}
 
 FICHES À EXAMINER
 ${textes}
 
-${portee === 'parcours' ? 'PÉRIMÈTRE : examine intégralement ce seul parcours, chaque item et chaque critère ci-dessous. La comparaison entre parcours fera l’objet d’un appel distinct. Dans « progression », indique seulement que cette comparaison reste à effectuer.' : ''}
+${d.portee === 'parcours' ? 'PÉRIMÈTRE : examen intégral de ce seul parcours, de chaque item et de chaque critère. La comparaison entre parcours se fera séparément ; indique qu’elle reste à effectuer dans progression.' : ''}
 
-GRILLE D'EXAMEN
-1. Justesse : refais toi-même chaque item et compare avec la réponse attendue. « reponse_juste » vaut false si la réponse est fausse, incomplète, ou si une autre réponse est possible sans être mentionnée.
-2. Objectif : chaque fiche sert l'objectif commun, sans dériver vers une autre notion.
-3. Bloom : pour chaque item, « bloom_reel » est le niveau de ce que l'élève fait vraiment, pas celui du verbe de la consigne. Signale si moins de la moitié des items atteint le niveau visé, ou si le Soutien n'a aucun item d'application.
-4. Étayage : exemple résolu, rappel et coups de pouce conformes au réglage.
-5. FALC (parcours accessible seulement) : phrases courtes, un geste par étape, vocabulaire simple.
-6. Progression : le Défi exige davantage que le Soutien ; les fiches ne se recopient pas.
-7. Consigne : chaque étape correspond à ce que demandent les items ; un élève peut faire la fiche seul.
-8. Langue : orthographe, grammaire, terminologie.
-9. Longueur : la fiche tient sur une page A5.
+1. CONTRÔLE D'ALIGNEMENT, ITEM PAR ITEM (« items »)
+Pour chaque item de chaque fiche, refais-le toi-même, puis réponds :
+- « mobilise_regle » : pour le réussir, l'élève doit-il appliquer la règle de l'objectif de séance ?
+- « reussite_sans_regle » : peut-on le réussir sans cette règle (recopie, devinette, sens commun, autre notion) ?
+- « hors_perimetre » : fait-il travailler quelque chose d'exclu ?
+- « reponse_juste » : la réponse attendue est-elle juste et complète ?
+- « tache_reelle » : ce que l'élève fait vraiment (${TACHE_IDS.join(', ')}).
+
+2. EXAMEN DES FICHES (« problemes »)
+- variables : le parcours respecte-t-il ses variables didactiques (contexte, exceptions, tâche, étayage, justification) ? Par exemple : une exception dans Consolider, une tâche différente de l'exercice de départ dans S'entraîner, aucune justification dans Approfondir.
+- progression : les trois fiches visent le même objectif, avec une exigence croissante, sans se recopier.
+- passerelle : « Je vais plus loin » correspond bien au parcours suivant ; « Je reprends » aide vraiment l'élève qui bloque.
+- consigne : chaque étape correspond aux items ; un élève peut faire la fiche seul.
+- langue et longueur (une page A5).
+Les items mal alignés relevés au point 1 sont déjà traités : ne les répète pas dans « problemes ».
 
 GRAVITÉ
-- bloquant : l'élève apprendrait quelque chose de faux ou ne pourrait pas faire l'exercice (réponse fausse, règle erronée, consigne incompréhensible) ;
-- important : la fiche n'atteint pas son intention (niveau de Bloom, étayage, FALC, progression, longueur) ;
+- bloquant : l'élève apprendrait quelque chose de faux ou ne pourrait pas faire l'exercice ;
+- important : la fiche n'atteint pas son intention (variables, progression, passerelle, longueur) ;
 - mineur : amélioration souhaitable.
-« verdict » vaut « a_reviser » dès qu'il y a un problème bloquant ou important.
-« localisation » : « item 3 », « consigne étape 2 », « rappel »… « correction » : ce qu'il faut changer, avec le texte de remplacement quand c'est possible.
-Commence par « raisonnement » : ton examen détaillé, item par item.`;
+« localisation » : « item 3 », « consigne étape 2 », « rappel », « je vais plus loin »… « correction » : ce qu'il faut changer, avec le texte de remplacement si possible.
+Commence par « raisonnement » : ton examen détaillé.`;
 }
 
 /** Comparaison globale, distincte des examens complets de chaque parcours. */
-export function utilisateurComparaison({ fiches, reglages, analyse, ...contexte }) {
-  return `${CONTEXTE(contexte)}
+export function utilisateurComparaison(d) {
+  return `${CONTEXTE(d)}
 
-${bloc('ANALYSE DIDACTIQUE DE RÉFÉRENCE', analyseEnTexte(analyse))}
+${bloc('ANALYSE DIDACTIQUE DE RÉFÉRENCE', analyseEnTexte(d.analyse))}
 
 PARCOURS À COMPARER
-${reglages.map((r) => `=== PARCOURS ${parcoursParId(r.type).nom.toUpperCase()} (« ${r.type} ») : ${decrireReglage(r)} ===\n${ficheEnTexte(fiches[r.type])}`).join('\n\n')}
+${d.reglages.filter((r) => d.fiches[r.type]).map((r) => `=== ${decrireParcours(r)}\n${ficheEnTexte(d.fiches[r.type])}`).join('\n\n')}
 
-Chaque parcours fait déjà l’objet d’un examen détaillé distinct. Ta mission est maintenant la comparaison globale : objectif réellement commun, différence des tâches cognitives, exigence du Défi par rapport au Soutien, étayage, cohérence du parcours Accessible, variété des exercices. Appuie-toi sur les tâches réellement demandées et sur l’analyse, sans assimiler le niveau de Bloom au seul verbe de consigne.
-Examine tous les parcours ensemble avec le même niveau d’exigence. Dans « raisonnement », justifie ta comparaison. Dans « synthese » et « progression », donne ta conclusion commune.
-Dans « parcours », fournis exactement une entrée par parcours présent. Les tableaux « items » restent vides car les items sont examinés séparément. Rattache chaque problème global au parcours à corriger, avec gravité, catégorie, localisation, constat et correction concrète. Un problème important ou bloquant impose le verdict « a_reviser ».`;
+Chaque parcours fait l’objet d’un examen détaillé distinct. Compare maintenant tous les parcours ensemble : objectif de séance respecté mot pour mot, périmètre, progression des variables didactiques (contexte, exceptions, tâche, étayage, justification), même activité de départ, passerelles cohérentes. Appuie-toi sur les tâches réellement demandées.
+Dans « raisonnement », justifie ta comparaison ; dans « synthese » et « progression », donne ta conclusion commune.
+Dans « parcours », fournis exactement une entrée par parcours présent. Les tableaux « items » restent vides car les items sont examinés séparément. Rattache chaque problème global au parcours à corriger, avec gravité, catégorie, localisation, constat et correction concrète.`;
 }
 
 // ---------------------------------------------------------------------------
-// Étape 4 : révision d'un parcours d'après la critique
+// Étape 4 : correction (remplacement ciblé d'items, ou révision complète)
 // ---------------------------------------------------------------------------
 
-export function utilisateurRevision({ fiche, problemes, parcours: r, analyse, ...contexte }) {
-  const liste = problemes
+export function utilisateurRemplacement(d) {
+  const r = d.parcours;
+  const liste = d.items.map((x) => `- item ${x.numero} : ${x.raison}`).join('\n');
+  return `${CONTEXTE(d)}
+
+${bloc('ANALYSE DIDACTIQUE', analyseEnTexte(d.analyse, r.type))}
+
+FICHE ACTUELLE
+${decrireParcours(r)}
+${ficheEnTexte(d.fiche)}
+
+ITEMS À REMPLACER
+${liste}
+
+TA MISSION
+Écris un nouvel item pour chaque numéro listé, et seulement pour ceux-là. Chaque nouvel item :
+- exige d'appliquer la règle de l'objectif et ne peut pas être réussi sans elle ;
+- reste dans le périmètre et respecte les variables didactiques du parcours ;
+- garde la même tâche que l'item d'origine, sauf si c'était elle le problème ;
+- ne répète aucun item déjà présent sur la fiche ;
+- a une réponse juste, vérifiée dans « raisonnement ».
+Réponds avec l'objet JSON : { "raisonnement": "…", "items": [ { "numero": 2, "enonce": "…", "reponse": "…", "coup_de_pouce": "…", "tache": "…" } ] }.`;
+}
+
+export function utilisateurRevision(d) {
+  const r = d.parcours;
+  const liste = d.problemes
     .map((p, n) => `${n + 1}. [${p.gravite}, ${p.categorie}] ${p.localisation ? `${p.localisation} : ` : ''}${p.constat}${p.correction ? ` Correction proposée : ${p.correction}` : ''}`)
     .join('\n');
-  return `${CONTEXTE(contexte)}
+  return `${CONTEXTE(d)}
 
-${bloc('ANALYSE DIDACTIQUE', analyseEnTexte(analyse, r.type))}
+${bloc('ANALYSE DIDACTIQUE', analyseEnTexte(d.analyse, r.type))}
 
-FICHE ACTUELLE, PARCOURS ${parcoursParId(r.type).nom.toUpperCase()} (${decrireReglage(r)})
-${ficheEnTexte(fiche)}
+FICHE ACTUELLE
+${decrireParcours(r)}
+${CONSIGNES_PARCOURS[r.type]}
+${d.passerelles ? CONSIGNES_PASSERELLES[r.type] : ''}
+${ficheEnTexte(d.fiche)}
 
 PROBLÈMES RELEVÉS PAR UN RELECTEUR
 ${liste}
 
 TA MISSION
-Corrige tous les problèmes bloquants et importants, et les mineurs s'ils se corrigent simplement. Ne modifie pas ce qui est correct. Garde l'objectif commun.
-Dans « raisonnement », traite chaque problème : ce que tu changes et pourquoi. Si un problème te paraît infondé, explique-le et garde la version actuelle. Vérifie ensuite chaque réponse attendue de la fiche corrigée.
-Renvoie la fiche complète, au même format que la fiche d'origine (objet JSON avec raisonnement, titre, objectif, rappel, exemple, consigne, items, production, criteres).`;
+Corrige tous les problèmes bloquants et importants, et les mineurs s'ils se corrigent simplement. Ne modifie pas ce qui est correct. Garde l'objectif.
+Dans « raisonnement », traite chaque problème : ce que tu changes et pourquoi. Si un problème te paraît infondé, explique-le et garde la version actuelle. Vérifie ensuite chaque réponse attendue.
+Renvoie la fiche complète, au même format (raisonnement, titre, objectif, rappel, exemple, consigne, items, production, plus_loin, reprise, criteres).`;
 }
 
 // ---------------------------------------------------------------------------
-// Étape 5 : relecture finale (signalements localisés pour l'enseignant)
+// Étape 5 : adaptation (couche d'accessibilité sur un parcours)
+// ---------------------------------------------------------------------------
+
+export function utilisateurAdaptation(d) {
+  const r = d.parcours;
+  const nb = Math.max(3, Math.min(d.fiche.items.length, Math.round(d.fiche.items.length * 0.7)));
+  return `${CONTEXTE(d)}
+
+${bloc('ANALYSE DIDACTIQUE', analyseEnTexte(d.analyse, r.type))}
+
+FICHE À ADAPTER (parcours ${parcoursParId(r.type).nom})
+${ficheEnTexte(d.fiche)}
+
+TA MISSION : la version adaptée de cette fiche, pour des élèves d'ULIS ou bénéficiant d'un PAP ou d'un PPS.
+L'adaptation facilite l'accès à la tâche ; elle ne baisse pas le niveau de maîtrise visé par le parcours.
+- Garde l'objectif (reformulé en commençant par « Je sais ») et les mêmes types d'items, sur les mêmes formes ou des formes de même difficulté.
+- Quantité réduite : ${nb} items, en gardant en priorité ceux où l'élève applique la règle.
+- FALC : phrases de 10 mots au plus, vocabulaire très courant, aucune négation, aucun pronom ambigu.
+- Consigne fractionnée en 2 ou 3 étapes, un seul geste par étape, avec le verbe d'action le plus juste pour le pictogramme.
+- Rappel en une phrase avec un exemple ; exemple résolu obligatoire ; coup de pouce très court pour chaque item.
+- « production » : null, ou 2 lignes au plus si la fiche d'origine en contient une.
+- « plus_loin » : garde-le en le simplifiant, ou null. « reprise » vaut null.
+Dans « raisonnement », explique chaque adaptation et vérifie chaque réponse.
+Réponds avec la fiche complète au même format (raisonnement, titre, objectif, rappel, exemple, consigne, items, production, plus_loin, reprise, criteres).`;
+}
+
+// ---------------------------------------------------------------------------
+// Étape 6 : relecture finale (signalements localisés pour l'enseignant)
 // ---------------------------------------------------------------------------
 
 const listeChamps = (champs) => champs.map((c) => `[${c.id}] (${c.parcours}, ${c.nature}) ${c.texte}`).join('\n');
@@ -256,8 +381,8 @@ ${listeChamps(champs)}`;
 }
 
 /** Justesse et clarté : confié au modèle qui raisonne. */
-export function utilisateurVerification({ notion, niveau, champs }) {
-  return `Notion travaillée : ${notion || 'non précisée'}. Classe : ${niveau}.
+export function utilisateurVerification({ notion, niveau, objectif, champs }) {
+  return `Objectif de séance : ${objectif || 'non précisé'}. Notion : ${notion || 'non précisée'}. Classe : ${niveau}.
 
 Vérifie le fond, pas l'orthographe. Pour chaque item, le champ « reponse » suit son « enonce » : refais l'exercice toi-même. Signale :
 - reponse : réponse attendue fausse ou incomplète, ou autre réponse possible non indiquée ;

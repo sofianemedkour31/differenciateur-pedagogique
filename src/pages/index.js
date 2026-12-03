@@ -13,31 +13,26 @@ import FicheA5 from '@/components/fiche/FicheA5';
 import ApercuA5 from '@/components/fiche/ApercuA5';
 import { SymboleParcours } from '@/components/fiche/Pictogrammes';
 import { DialogueImpression, IMPRESSION_DEFAUT, ZoneImpression } from '@/components/impression/Impression';
-import { BLOOM, ETAYAGES, PARCOURS } from '@/lib/pedagogie';
-import {
-  analyserCle,
-  ecrireChamp,
-  lireChamp,
-  parcoursAvecFiche,
-  preparerFiche,
-  projetVide,
-  titreProjet,
-} from '@/lib/projet';
+import { ORDRE_DOCUMENTS, infoDocument, parcoursParId } from '@/lib/pedagogie';
+import { analyserCle, documentsActifs, ecrireChamp, lireChamp, migrerProjet, preparerFiche, projetVide, titreProjet, uid } from '@/lib/projet';
 import { controlerProjet } from '@/lib/controles';
 import { slug, telechargerJSON } from '@/lib/client';
-import { lancerDemarche, relireFiches } from '@/lib/demarche';
+import { lancerDemarche, regenererAnnexe, relireFiches, remplacerUnItem } from '@/lib/demarche';
 import { notifier } from '@/lib/notifier';
+import { chargerFiche, effacerBrouillon, ecrireBrouillon, enregistrerFiche, exporterFiche, lireBrouillon } from '@/lib/stockage';
 import {
-  chargerFiche,
-  effacerBrouillon,
-  ecrireBrouillon,
-  enregistrerFiche,
-  exporterFiche,
-  lireBrouillon,
-} from '@/lib/stockage';
-import { ANALYSE_DEMO, CRITIQUE_DEMO, EXERCICE_EXEMPLE, FICHES_DEMO, JOURNAL_DEMO, LECON_EXEMPLE, NOTION_EXEMPLE } from '@/lib/exemple';
+  ANALYSE_DEMO,
+  CRITIQUE_DEMO,
+  EXERCICE_EXEMPLE,
+  FICHES_DEMO,
+  JOURNAL_DEMO,
+  LECON_EXEMPLE,
+  NOTION_EXEMPLE,
+  OBJECTIF_EXEMPLE,
+  PERIMETRE_EXEMPLE,
+} from '@/lib/exemple';
 
-const ACCENTS = { soutien: 'var(--color-soutien)', defi: 'var(--color-defi)', accessible: 'var(--color-accessible)' };
+const ACCENTS = { consolider: 'var(--color-consolider)', entrainer: 'var(--color-entrainer)', approfondir: 'var(--color-approfondir)' };
 
 function EtatVide({ onDemo }) {
   return (
@@ -55,13 +50,13 @@ function EtatVide({ onDemo }) {
         </div>
       </div>
       <div className="max-w-md">
-        <h2 className="text-xl font-bold">Vos fiches A5 apparaîtront ici</h2>
+        <h2 className="text-xl font-bold">Vos documents A5 apparaîtront ici</h2>
         <p className="mt-2 text-gris">
-          Collez un exercice, réglez les parcours puis lancez la génération. Chaque fiche reste modifiable avant
-          l’impression.
+          Écrivez l’objectif de séance, collez l’exercice de départ, choisissez les parcours puis lancez la génération.
+          Chaque document reste modifiable avant l’impression.
         </p>
       </div>
-      <Bouton onClick={onDemo}>Voir des fiches d’exemple</Bouton>
+      <Bouton onClick={onDemo}>Voir un exemple complet</Bouton>
     </div>
   );
 }
@@ -88,11 +83,10 @@ export default function Creer() {
     if (!router.isReady) return;
     const id = router.query.id;
     try {
-      if (typeof id === 'string') {
-        setProjet({ ...projetVide(), ...chargerFiche(id) });
-      } else {
+      if (typeof id === 'string') setProjet(chargerFiche(id));
+      else {
         const brouillon = lireBrouillon();
-        if (brouillon) setProjet({ ...projetVide(), ...brouillon });
+        if (brouillon) setProjet(migrerProjet(brouillon));
       }
     } catch (e) {
       notifier(e.message, 'erreur');
@@ -109,15 +103,12 @@ export default function Creer() {
   }, [projet, pret]);
 
   const surDebordement = useMemo(
-    () =>
-      Object.fromEntries(
-        PARCOURS.map((p) => [p.id, (v) => setDebordements((d) => (d[p.id] === v ? d : { ...d, [p.id]: v }))])
-      ),
+    () => Object.fromEntries(ORDRE_DOCUMENTS.map((id) => [id, (v) => setDebordements((d) => (d[id] === v ? d : { ...d, [id]: v }))])),
     []
   );
 
-  const onglets = parcoursAvecFiche(projet).filter((p) => projet.parcours[p.id]?.actif);
-  const ongletActif = ['verification', 'analyse'].includes(onglet) || onglets.some((p) => p.id === onglet) ? onglet : onglets[0]?.id;
+  const documents = documentsActifs(projet);
+  const ongletActif = ['verification', 'analyse'].includes(onglet) || documents.includes(onglet) ? onglet : documents.find((d) => d !== 'positionnement') ?? documents[0];
   const controles = useMemo(() => controlerProjet(projet, debordements), [projet, debordements]);
   const nbOuverts = projet.signalements.filter((s) => s.statut === 'ouvert').length;
 
@@ -144,13 +135,36 @@ export default function Creer() {
   };
 
   // ------------------------------------------------------------------
-  // Démarche réflexive : analyse, rédaction, critique, révision, relecture
+  // Démarche complète, ou régénération d'un seul document
   // ------------------------------------------------------------------
   const generer = async ({ seulement = null, reutiliserAnalyse = false, reprendreCritique = false } = {}) => {
     const actuel = projetRef.current;
-    const cibles = seulement ? [seulement] : PARCOURS.map((p) => p.id).filter((id) => actuel.parcours[id].actif && (!reprendreCritique || actuel.fiches[id]));
-    if (!cibles.length || enCours) return;
+    if (enCours) return;
     setEnCours(true);
+
+    // Document annexe (version adaptée ou test) : un seul appel.
+    if (seulement && (seulement === 'positionnement' || seulement.endsWith('_adapte'))) {
+      try {
+        const fiche = await regenererAnnexe(actuel, seulement);
+        majProjet((p) => ({
+          ...p,
+          fiches: { ...p.fiches, [seulement]: fiche },
+          signalements: p.signalements.filter((s) => s.parcours !== seulement),
+        }));
+        notifier(`${infoDocument(seulement).nom} : nouvelle version rédigée.`, 'ok');
+      } catch (e) {
+        notifier(e.message, 'erreur');
+      } finally {
+        setEnCours(false);
+      }
+      return;
+    }
+
+    const cibles = seulement ? [seulement] : ['consolider', 'entrainer', 'approfondir'].filter((id) => actuel.parcours[id].actif && (!reprendreCritique || actuel.fiches[id]));
+    if (!cibles.length) {
+      setEnCours(false);
+      return;
+    }
     setEtapes({});
     setRelecture({ statut: 'chargement' });
     try {
@@ -163,10 +177,10 @@ export default function Creer() {
         forcer: Boolean(seulement || reutiliserAnalyse || reprendreCritique),
         onEtape: (id, e) => setEtapes((x) => ({ ...x, [id]: e })),
       });
-      const reussis = Object.keys(r.fiches);
-      if (!reussis.length) {
+      const produits = Object.keys(r.fiches);
+      if (!produits.length) {
         setRelecture({ statut: 'inactive' });
-        notifier('Aucune fiche n’a pu être rédigée. Le détail figure sous le bouton de génération.', 'erreur');
+        notifier('Aucun document n’a pu être rédigé. Le détail figure sous le bouton de génération.', 'erreur');
         return;
       }
       majProjet((p) => ({
@@ -175,17 +189,17 @@ export default function Creer() {
         fiches: { ...p.fiches, ...r.fiches },
         critique: r.critique,
         journal: r.journal,
-        meta: { ...p.meta, ...Object.fromEntries(reussis.map((id) => [id, { ...(r.metas?.[id] ?? {}), cache: Boolean(r.depuisCache) }])) },
-        signalements: [...p.signalements.filter((s) => !reussis.includes(s.parcours)), ...r.signalements],
+        meta: { ...p.meta, ...Object.fromEntries(produits.map((id) => [id, { ...(r.metas?.[id] ?? {}), cache: Boolean(r.depuisCache) }])) },
+        signalements: [...p.signalements.filter((s) => !produits.includes(s.parcours)), ...r.signalements],
       }));
       setRelecture({ statut: 'ok', ...r.relecture });
       if (reprendreCritique) setOnglet('analyse');
-      else if (!seulement) setOnglet(reussis[0]);
+      else if (!seulement) setOnglet(produits.find((d) => d !== 'positionnement'));
       const incomplet = r.journal.some((e) => e.statut === 'erreur');
       notifier(
-        incomplet ? 'Fiches disponibles, mais certains contrôles n’ont pas abouti. Consultez « Analyse et démarche ».'
-          : r.depuisCache ? 'Fiches reprises d’une démarche identique déjà menée.'
-          : reprendreCritique ? 'Critique terminée. Consultez les résultats et les éventuelles révisions.' : 'Fiches prêtes : relisez les points à vérifier avant d’imprimer.',
+        incomplet ? 'Documents disponibles, mais certains contrôles n’ont pas abouti. Consultez « Analyse et démarche ».'
+          : reprendreCritique ? 'Critique terminée. Consultez les résultats et les éventuelles corrections.'
+          : r.depuisCache ? 'Documents repris d’une démarche identique déjà menée.' : 'Documents prêts : relisez les points à vérifier avant d’imprimer.',
         incomplet ? 'attention' : 'ok'
       );
     } catch (e) {
@@ -199,7 +213,25 @@ export default function Creer() {
   // ------------------------------------------------------------------
   // Actions
   // ------------------------------------------------------------------
-  const majFiche = (p) => (fiche) => majProjet((pr) => ({ ...pr, fiches: { ...pr.fiches, [p]: fiche } }));
+  const majFiche = (id) => (fiche) => majProjet((pr) => ({ ...pr, fiches: { ...pr.fiches, [id]: fiche } }));
+
+  const remplacerItem = (docId) => async (numero, raison) => {
+    try {
+      const item = await remplacerUnItem(projetRef.current, docId, numero, raison);
+      majProjet((p) => {
+        const fiche = p.fiches[docId];
+        const ancien = fiche.items[numero - 1];
+        return {
+          ...p,
+          fiches: { ...p.fiches, [docId]: { ...fiche, items: fiche.items.map((it, n) => (n === numero - 1 ? { ...item, uid: uid() } : it)) } },
+          signalements: p.signalements.filter((s) => !(s.parcours === docId && ancien && s.cle.includes(`:${ancien.uid}:`))),
+        };
+      });
+      notifier(`Item ${numero} remplacé. Relisez-le avant d’imprimer.`, 'ok');
+    } catch (e) {
+      notifier(e.message, 'erreur');
+    }
+  };
 
   const appliquer = (s) =>
     majProjet((p) => {
@@ -231,14 +263,14 @@ export default function Creer() {
       const id = enregistrerFiche(projet);
       majProjet((p) => ({ ...p, id }));
       router.replace({ pathname: '/', query: { id } }, undefined, { shallow: true });
-      notifier('Fiches enregistrées dans votre bibliothèque.', 'ok');
+      notifier('Documents enregistrés dans votre bibliothèque.', 'ok');
     } catch (e) {
       notifier(e.message, 'erreur');
     }
   };
 
   const nouveau = () => {
-    if (!window.confirm('Commencer de nouvelles fiches ? Les modifications non enregistrées seront perdues.')) return;
+    if (!window.confirm('Commencer une nouvelle séance ? Les modifications non enregistrées seront perdues.')) return;
     effacerBrouillon();
     setProjet(projetVide());
     setEtapes({});
@@ -250,18 +282,25 @@ export default function Creer() {
   const demo = () => {
     majProjet((p) => ({
       ...p,
+      objectif: OBJECTIF_EXEMPLE,
+      perimetre: PERIMETRE_EXEMPLE,
       source: EXERCICE_EXEMPLE,
       notion: NOTION_EXEMPLE,
       lecon: LECON_EXEMPLE,
-      parcours: { ...p.parcours, accessible: { ...p.parcours.accessible, actif: true } },
+      parcours: {
+        consolider: { ...p.parcours.consolider, actif: true },
+        entrainer: { ...p.parcours.entrainer, actif: true, adapte: true },
+        approfondir: { ...p.parcours.approfondir, actif: true },
+      },
+      options: { ...p.options, positionnement: true, passerelles: true },
       fiches: Object.fromEntries(Object.entries(FICHES_DEMO).map(([k, f]) => [k, preparerFiche(f)])),
       analyse: ANALYSE_DEMO,
       critique: CRITIQUE_DEMO,
       journal: JOURNAL_DEMO,
-      meta: { soutien: { demo: true }, defi: { demo: true }, accessible: { demo: true } },
+      meta: Object.fromEntries(Object.keys(FICHES_DEMO).map((k) => [k, { demo: true }])),
       signalements: [],
     }));
-    setOnglet('soutien');
+    setOnglet('entrainer');
   };
 
   const imprimer = (config) => {
@@ -284,8 +323,9 @@ export default function Creer() {
   // ------------------------------------------------------------------
   // Rendu
   // ------------------------------------------------------------------
-  const pActif = PARCOURS.find((p) => p.id === ongletActif);
-  const reglageGenere = pActif && (projet.meta?.[pActif.id]?.reglage ?? projet.parcours[pActif.id]);
+  const docActif = documents.includes(ongletActif) ? infoDocument(ongletActif) : null;
+  const variables = docActif?.base ? parcoursParId(docActif.base).variables : null;
+  const optionsFiche = { repere: reglagesImpression.repere, coupsDePouce: reglagesImpression.coupsDePouce, passerelles: reglagesImpression.passerelles };
 
   return (
     <Coque apres={<ZoneImpression projet={projet} config={impression} />}>
@@ -296,14 +336,14 @@ export default function Creer() {
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[390px_minmax(0,1fr)]">
         <PanneauReglages projet={projet} majProjet={majProjet} onGenerer={() => generer()} enCours={enCours} etapes={etapes} />
 
-        <section aria-label="Fiches générées" className="min-w-0">
-          {onglets.length === 0 ? (
+        <section aria-label="Documents générés" className="min-w-0">
+          {documents.length === 0 ? (
             <EtatVide onDemo={demo} />
           ) : (
             <>
               <div className="mb-4 flex flex-wrap items-end gap-3">
                 <label className="min-w-[16rem] flex-1">
-                  <span className="champ__label">Nom des fiches dans la bibliothèque</span>
+                  <span className="champ__label">Nom de la séance dans la bibliothèque</span>
                   <input
                     className="saisie text-[1.05rem] font-semibold"
                     value={projet.titre}
@@ -313,9 +353,9 @@ export default function Creer() {
                 </label>
                 <div className="flex flex-wrap gap-2">
                   <Bouton icone={FilePlus} variante="discret" onClick={nouveau}>
-                    Nouvelles fiches
+                    Nouvelle séance
                   </Bouton>
-                  <Bouton icone={Download} onClick={() => telechargerJSON(exporterFiche(projet), `fiches-${slug(titreProjet(projet))}.json`)}>
+                  <Bouton icone={Download} onClick={() => telechargerJSON(exporterFiche(projet), `seance-${slug(titreProjet(projet))}.json`)}>
                     Exporter
                   </Bouton>
                   <Bouton icone={Save} onClick={enregistrer}>
@@ -327,43 +367,32 @@ export default function Creer() {
                 </div>
               </div>
 
-              <div className="onglets mb-5" role="tablist" aria-label="Parcours">
-                {onglets.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={ongletActif === p.id}
-                    className="onglet"
-                    style={{ '--accent': ACCENTS[p.id] }}
-                    onClick={() => setOnglet(p.id)}
-                  >
-                    <SymboleParcours forme={p.symbole} className="h-3 w-3" />
-                    {p.nom}
-                    {debordements[p.id] > 0 && <span className="pastille pastille--erreur">dépasse l’A5</span>}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={ongletActif === 'analyse'}
-                  className="onglet"
-                  onClick={() => setOnglet('analyse')}
-                >
+              <div className="onglets mb-5" role="tablist" aria-label="Documents">
+                {documents.map((id) => {
+                  const d = infoDocument(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={ongletActif === id}
+                      className="onglet"
+                      style={{ '--accent': ACCENTS[d.base] ?? 'var(--color-bleu)' }}
+                      onClick={() => setOnglet(id)}
+                    >
+                      {d.symbole && <SymboleParcours forme={d.symbole} className="h-3 w-3" />}
+                      {d.id === 'positionnement' ? 'Test' : d.nom}
+                      {debordements[id] > 0 && <span className="pastille pastille--erreur">dépasse l’A5</span>}
+                    </button>
+                  );
+                })}
+                <button type="button" role="tab" aria-selected={ongletActif === 'analyse'} className="onglet" onClick={() => setOnglet('analyse')}>
                   Analyse et démarche
-                  {projet.critique && (
-                    <span className={`pastille ${projet.critique.parcours.some((p) => p.verdict === 'a_reviser' && !projet.critique.revises?.includes(p.parcours)) || (projet.critique.parcours.length > 1 && projet.critique.verification_progression === false) ? 'pastille--attention' : 'pastille--ok'}`}>
-                      {projet.critique.parcours.some((p) => p.statut === 'erreur') || (projet.critique.parcours.length > 1 && projet.critique.verification_progression === false) ? 'critique incomplète' : 'critique faite'}
-                    </span>
-                  )}
+                  {projet.critique && <span className={`pastille ${projet.critique.parcours.some((p) => p.statut === 'erreur' || p.verdict === 'a_corriger') || projet.critique.verification_progression === false ? 'pastille--attention' : 'pastille--ok'}`}>
+                    {projet.critique.parcours.some((p) => p.statut === 'erreur') || (projet.critique.parcours.length > 1 && projet.critique.verification_progression === false) ? 'critique incomplète' : 'critique faite'}
+                  </span>}
                 </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={ongletActif === 'verification'}
-                  className="onglet"
-                  onClick={() => setOnglet('verification')}
-                >
+                <button type="button" role="tab" aria-selected={ongletActif === 'verification'} className="onglet" onClick={() => setOnglet('verification')}>
                   Points à vérifier
                   <span className={`pastille ${nbOuverts + controles.length ? 'pastille--attention' : 'pastille--ok'}`}>
                     {relecture.statut === 'chargement' ? 'relecture…' : nbOuverts + controles.length}
@@ -372,59 +401,50 @@ export default function Creer() {
               </div>
 
               {ongletActif === 'analyse' ? (
-                <PanneauAnalyse
-                  projet={projet}
-                  majProjet={majProjet}
-                  enCours={enCours}
-                  onRediger={() => generer({ reutiliserAnalyse: true })}
-                  onCritiquer={() => generer({ reprendreCritique: true })}
-                />
+                <PanneauAnalyse projet={projet} majProjet={majProjet} enCours={enCours} onRediger={() => generer({ reutiliserAnalyse: true })} onCritiquer={() => generer({ reprendreCritique: true })} />
               ) : ongletActif === 'verification' ? (
                 <PanneauVerification
                   projet={projet}
                   controles={controles}
                   relecture={relecture}
-                  onRelire={() => relire(onglets.map((p) => p.id))}
+                  onRelire={() => relire(documents)}
                   onAppliquer={appliquer}
                   onIgnorer={ignorer}
                   onVoir={voir}
                 />
               ) : (
-                pActif && (
-                  <div role="tabpanel" aria-label={`Parcours ${pActif.nom}`}>
+                docActif && (
+                  <div role="tabpanel" aria-label={docActif.nom}>
                     <div className="mb-4 flex flex-wrap items-center gap-2 text-[0.88rem]">
-                      <span className="pastille">Niveau visé : {BLOOM.find((b) => b.id === reglageGenere.bloom)?.nom}</span>
-                      <span className="pastille">Étayage {ETAYAGES.find((e) => e.id === reglageGenere.etayage)?.nom.toLowerCase()}</span>
-                      <span className="pastille">{projet.fiches[pActif.id].items.length} items</span>
-                      {projet.meta?.[pActif.id]?.cache && <span className="pastille">reprise du cache</span>}
-                      {projet.meta?.[pActif.id]?.demo && <span className="pastille">fiche d’exemple</span>}
-                      <Bouton
-                        className="ml-auto"
-                        taille="petit"
-                        icone={RefreshCw}
-                        chargement={enCours}
-                        onClick={() => generer({ seulement: pActif.id })}
-                      >
-                        Régénérer ce parcours
+                      {variables && (
+                        <>
+                          <span className="pastille">{variables.contexte}</span>
+                          <span className="pastille">Exceptions : {variables.exceptions.toLowerCase()}</span>
+                          <span className="pastille">Étayage : {variables.etayage.split(',')[0].toLowerCase()}</span>
+                        </>
+                      )}
+                      {docActif.adapte && <span className="pastille">version adaptée</span>}
+                      {docActif.id === 'positionnement' && <span className="pastille">à passer avant la séance, sans aide</span>}
+                      {projet.meta?.[docActif.id]?.reference && <span className="pastille pastille--ok">modèle de référence utilisé</span>}
+                      {projet.meta?.[docActif.id]?.demo && <span className="pastille">exemple</span>}
+                      <Bouton className="ml-auto" taille="petit" icone={RefreshCw} chargement={enCours} onClick={() => generer({ seulement: docActif.id })}>
+                        Régénérer ce document
                       </Bouton>
                     </div>
                     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[1500px]:grid-cols-[minmax(0,1fr)_minmax(0,560px)]">
                       <div className="order-2 min-w-0 min-[1500px]:order-1">
                         <EditeurFiche
-                          fiche={projet.fiches[pActif.id]}
-                          parcours={pActif.id}
-                          onChange={majFiche(pActif.id)}
+                          fiche={projet.fiches[docActif.id]}
+                          parcours={docActif.id}
+                          onChange={majFiche(docActif.id)}
                           signales={signales}
+                          onRemplacerItem={!enCours && docActif.id !== 'positionnement' ? remplacerItem(docActif.id) : null}
                         />
                       </div>
                       <div className="bureau order-1 min-w-0 p-3 sm:p-5 min-[1500px]:sticky min-[1500px]:top-4 min-[1500px]:order-2">
                         <div className="mx-auto max-w-[560px]">
-                          <ApercuA5 debordement={debordements[pActif.id] || 0}>
-                            <FicheA5
-                              fiche={projet.fiches[pActif.id]}
-                              parcours={pActif.id}
-                              options={{ repere: reglagesImpression.repere, coupsDePouce: reglagesImpression.coupsDePouce }}
-                            />
+                          <ApercuA5 debordement={debordements[docActif.id] || 0}>
+                            <FicheA5 fiche={projet.fiches[docActif.id]} parcours={docActif.id} options={optionsFiche} />
                           </ApercuA5>
                         </div>
                         <p className="mt-3 text-center text-[0.8rem] text-gris">Aperçu à l’échelle d’une feuille A5 (148 × 210 mm)</p>
@@ -438,16 +458,10 @@ export default function Creer() {
         </section>
       </div>
 
-      {/* Mesure hors écran de chaque fiche, pour signaler les dépassements de la page A5. */}
+      {/* Mesure hors écran de chaque document, pour signaler les dépassements de la page A5. */}
       <div aria-hidden className="pointer-events-none fixed left-[-10000px] top-0 opacity-0">
-        {onglets.map((p) => (
-          <FicheA5
-            key={p.id}
-            fiche={projet.fiches[p.id]}
-            parcours={p.id}
-            options={{ repere: reglagesImpression.repere, coupsDePouce: reglagesImpression.coupsDePouce }}
-            onDebordement={surDebordement[p.id]}
-          />
+        {documents.map((id) => (
+          <FicheA5 key={id} fiche={projet.fiches[id]} parcours={id} options={optionsFiche} onDebordement={surDebordement[id]} />
         ))}
       </div>
 

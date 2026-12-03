@@ -83,13 +83,13 @@ test('PDF : choix de la deuxième page, cadrage ajustable et envoi de la seule z
   expect(pixels.largeur).toBeLessThanOrEqual(1800);
   expect(pixels.hauteur).toBeLessThanOrEqual(1800);
   await expect(dialogue).toHaveCount(0);
-  await expect(page.getByLabel('Collez l’exercice tel que vous le donnez à la classe')).toHaveValue('Complète : les chats …… dans le jardin.');
+  await expect(page.getByLabel('Exercice tel que vous le donnez à la classe')).toHaveValue('Complète : les chats …… dans le jardin.');
   expect(erreurs).toEqual([]);
 });
 
 test('PDF : erreur OCR récupérable et annulation sans modifier l’exercice', async ({ page }) => {
   await preparer(page);
-  const source = page.getByLabel('Collez l’exercice tel que vous le donnez à la classe');
+  const source = page.getByLabel('Exercice tel que vous le donnez à la classe');
   const avant = await source.inputValue();
   const dialogue = await pageDeux(page);
   await tracer(page, dialogue);
@@ -118,7 +118,7 @@ test.describe('PDF sur mobile', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
   test('cadrage tactile, changement de page, clavier et fichiers invalides', async ({ page, context }) => {
     await preparer(page);
-    const source = page.getByLabel('Collez l’exercice tel que vous le donnez à la classe');
+    const source = page.getByLabel('Exercice tel que vous le donnez à la classe');
     const avant = await source.inputValue();
     const dialogue = await pageDeux(page);
     const surface = dialogue.getByRole('group', { name: 'Page 2 : zone de cadrage', exact: true });

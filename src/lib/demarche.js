@@ -1,27 +1,44 @@
-// Orchestration de la démarche réflexive, étape par étape, depuis le navigateur.
+// Orchestration de la démarche, étape par étape, depuis le navigateur.
 // Chaque étape est une route API distincte : l'enseignant voit la progression,
 // et aucune fonction serveur ne dépasse sa durée maximale.
 import { appelerApi } from './client';
 import { cleCache, ecrireCache, lireCache } from './cache';
-import { PARCOURS } from './pedagogie';
+import { PARCOURS, infoDocument, parcoursParId } from './pedagogie';
 import { analyserCle, champsDeFiche, preparerFiche, uid } from './projet';
+import { referencesPour } from './stockage';
 import { examinerFiches } from './examen';
 
 export const ETAPES = [
-  { id: 'analyse', nom: 'Analyse didactique', aide: 'Objectif commun, règle, exceptions, erreurs prévisibles, exemples vérifiés.' },
-  { id: 'redaction', nom: 'Rédaction des parcours', aide: 'Un brouillon de réflexion précède chaque fiche.' },
-  { id: 'critique', nom: 'Critique croisée', aide: 'Un second modèle refait chaque item et examine la grille complète.' },
-  { id: 'revision', nom: 'Révision automatique', aide: 'Les fiches jugées à revoir sont corrigées par leur rédacteur.' },
-  { id: 'relecture', nom: 'Relecture finale', aide: 'Orthographe, justesse des réponses, ambiguïtés.' },
+  { id: 'analyse', nom: 'Analyse didactique', aide: 'Règle, exceptions, erreurs typiques, exemples vérifiés, plan de chaque parcours.' },
+  { id: 'redaction', nom: 'Rédaction', aide: 'Les trois parcours et le test de positionnement, chacun précédé d’un brouillon de réflexion.' },
+  { id: 'critique', nom: 'Critique croisée', aide: 'Un second modèle vérifie chaque item : règle mobilisée, réponse juste, périmètre respecté.' },
+  { id: 'correction', nom: 'Correction', aide: 'Les items mal alignés sont remplacés un à un ; les fiches à revoir sont révisées.' },
+  { id: 'adaptation', nom: 'Adaptation', aide: 'Versions adaptées des parcours demandés (FALC, consigne fractionnée).' },
+  { id: 'relecture', nom: 'Relecture finale', aide: 'Justesse des réponses, ambiguïtés, orthographe.' },
 ];
 
 export const MODES = {
-  approfondie: { nom: 'Approfondie', aide: 'Les 5 étapes, avec examen de chaque parcours. Plusieurs minutes selon Albert.', etapes: ETAPES.map((e) => e.id) },
-  rapide: { nom: 'Rapide', aide: 'Sans critique ni révision. Comptez 1 à 2 minutes.', etapes: ['analyse', 'redaction', 'relecture'] },
+  approfondie: { nom: 'Approfondie', aide: 'Les 6 étapes, avec examen de chaque parcours. Plusieurs minutes selon Albert.', etapes: ETAPES.map((e) => e.id) },
+  rapide: {
+    nom: 'Rapide',
+    aide: 'Sans critique ni correction. Comptez 1 à 3 minutes.',
+    etapes: ['analyse', 'redaction', 'adaptation', 'relecture'],
+  },
 };
 
-const nomParcours = (id) => PARCOURS.find((p) => p.id === id)?.nom ?? id;
+const nomDoc = (id) => infoDocument(id)?.nom ?? id;
 const pluriel = (n, singulier, plurielForme = `${singulier}s`) => `${n} ${n > 1 ? plurielForme : singulier}`;
+const LONG = 300000;
+
+/** Fiche sans les identifiants techniques, pour l'envoyer aux routes API. */
+export function ficheBrute(fiche) {
+  if (!fiche) return null;
+  return {
+    ...fiche,
+    consigne: (fiche.consigne ?? []).map(({ uid: _u, ...e }) => e),
+    items: (fiche.items ?? []).map(({ uid: _u, alerte: _a, ...i }) => i),
+  };
+}
 
 /** Analyse modifiée par l'enseignant, débarrassée des lignes vides. */
 export function nettoyerAnalyse(a) {
@@ -31,38 +48,28 @@ export function nettoyerAnalyse(a) {
     ...a,
     exceptions: liste(a.exceptions),
     prerequis: liste(a.prerequis),
-    erreurs_previsibles: liste(a.erreurs_previsibles),
+    hors_perimetre: liste(a.hors_perimetre),
     vigilance: liste(a.vigilance),
+    erreurs: (a.erreurs ?? []).filter((e) => e.erreur?.trim() && e.revele?.trim() && e.remediation?.trim()),
     corpus: (a.corpus ?? []).filter((c) => c.entree?.trim() && c.sortie?.trim()),
-    plans: (a.plans ?? []).map((p) => ({ ...p, types_items: liste(p.types_items) })),
   };
 }
 
-/** Fiche sans les identifiants techniques, pour l'envoyer aux routes API. */
-export function ficheBrute(fiche) {
-  if (!fiche) return null;
-  return {
-    ...fiche,
-    consigne: fiche.consigne.map(({ uid: _u, ...e }) => e),
-    items: fiche.items.map(({ uid: _u, bloom_verifie: _b, ...i }) => i),
-  };
-}
-
-const contexteDe = (projet) => ({
-  source: projet.source,
-  notion: projet.notion,
-  lecon: projet.lecon,
-  niveau: projet.niveau,
+export const contexteDe = (p) => ({
+  objectif: p.objectif,
+  competence: p.competence,
+  perimetre: p.perimetre,
+  source: p.source,
+  notion: p.notion,
+  lecon: p.lecon,
+  niveau: p.niveau,
 });
 
 export const reglagesActifs = (projet) =>
-  PARCOURS.filter((p) => projet.parcours[p.id].actif).map((p) => {
-    const { bloom, etayage, nbItems } = projet.parcours[p.id];
-    return { type: p.id, bloom, etayage, nbItems };
-  });
+  PARCOURS.filter((p) => projet.parcours[p.id].actif).map((p) => ({ type: p.id, nbItems: projet.parcours[p.id].nbItems }));
 
-/** Relecture finale de fiches déjà préparées (avec identifiants). Renvoie des signalements localisés. */
-export async function relireFiches(fiches, ids, { niveau, notion }) {
+/** Relecture finale de documents déjà préparés (avec identifiants). */
+export async function relireFiches(fiches, ids, { niveau, notion, objectif }) {
   const champs = [];
   const table = {};
   ids.forEach((p) =>
@@ -73,7 +80,7 @@ export async function relireFiches(fiches, ids, { niveau, notion }) {
     })
   );
   if (!champs.length) return { signalements: [], sources: {}, avertissements: [] };
-  const data = await appelerApi('/api/relire', { method: 'POST', body: { champs, niveau, notion }, timeoutMs: 300000 });
+  const data = await appelerApi('/api/relire', { method: 'POST', body: { champs, niveau, notion, objectif }, timeoutMs: LONG });
   return {
     ...data,
     signalements: data.signalements.map((s) => ({
@@ -90,6 +97,77 @@ export async function relireFiches(fiches, ids, { niveau, notion }) {
   };
 }
 
+/** Remplace des items d'une fiche (numéros à partir de 1) et renvoie la fiche brute modifiée. */
+async function remplacerItems({ contexte, analyse, reglage, fiche, items }) {
+  const data = await appelerApi('/api/remplacer', {
+    method: 'POST',
+    body: { ...contexte, analyse, parcours: reglage, fiche, items },
+    timeoutMs: LONG,
+  });
+  const nouvelle = { ...fiche, items: [...fiche.items] };
+  const faits = [];
+  for (const it of data.items) {
+    if (it.numero >= 1 && it.numero <= nouvelle.items.length) {
+      const { numero, ...item } = it;
+      nouvelle.items[numero - 1] = item;
+      faits.push(numero);
+    }
+  }
+  return { fiche: nouvelle, faits, compteRendu: data.compteRendu };
+}
+
+/**
+ * L'enseignant juge un item hors objectif : on le remplace, seul.
+ * Renvoie le nouvel item (sans identifiant).
+ */
+export async function remplacerUnItem(projet, docId, numero, raison) {
+  const info = infoDocument(docId);
+  const base = info.base ?? 'entrainer';
+  const r = await remplacerItems({
+    contexte: contexteDe(projet),
+    analyse: nettoyerAnalyse(projet.analyse),
+    reglage: { type: base, nbItems: projet.parcours[base]?.nbItems ?? 5 },
+    fiche: ficheBrute(projet.fiches[docId]),
+    items: [{ numero, raison: raison || "L'enseignant juge cet item hors de l'objectif de séance." }],
+  });
+  if (!r.faits.includes(numero)) throw new Error('Albert n’a pas proposé de remplacement pour cet item. Réessayez.');
+  return r.fiche.items[numero - 1];
+}
+
+async function adapter({ contexte, analyse, reglage, fiche }) {
+  const data = await appelerApi('/api/adapter', { method: 'POST', body: { ...contexte, analyse, parcours: reglage, fiche }, timeoutMs: LONG });
+  return data.fiche;
+}
+
+async function positionner({ contexte, analyse, reglages }) {
+  const data = await appelerApi('/api/positionner', { method: 'POST', body: { ...contexte, analyse, parcours: reglages }, timeoutMs: LONG });
+  const { items, ...reste } = data.test;
+  return {
+    ...reste,
+    objectif: '',
+    rappel: '',
+    exemple: null,
+    production: null,
+    plus_loin: null,
+    reprise: null,
+    criteres: [],
+    items: items.map((it) => ({ ...it, coup_de_pouce: '', tache: 'transformer' })),
+  };
+}
+
+/** Régénère un seul document annexe : version adaptée ou test de positionnement. */
+export async function regenererAnnexe(projet, docId) {
+  const contexte = contexteDe(projet);
+  const analyse = nettoyerAnalyse(projet.analyse);
+  if (docId === 'positionnement') return preparerFiche(await positionner({ contexte, analyse, reglages: reglagesActifs(projet) }));
+  const base = infoDocument(docId).base;
+  const source = projet.fiches[base];
+  if (!source) throw new Error(`Générez d’abord le parcours ${parcoursParId(base).nom}.`);
+  return preparerFiche(
+    await adapter({ contexte, analyse, reglage: { type: base, nbItems: projet.parcours[base].nbItems }, fiche: ficheBrute(source) })
+  );
+}
+
 /**
  * Lance la démarche pour les parcours « cibles ».
  * onEtape(id, { statut: 'en_cours' | 'ok' | 'erreur' | 'saute', detail, duree })
@@ -98,6 +176,9 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
   const etapes = MODES[mode]?.etapes ?? MODES.approfondie.etapes;
   const contexte = contexteDe(projet);
   const reglages = reglagesActifs(projet);
+  const options = projet.options ?? {};
+  const references = options.references !== false ? referencesPour(projet) : {};
+  const avecPositionnement = !reutiliserFiches && options.positionnement !== false && cibles.length === reglages.length && reglages.length > 1;
   const journal = [];
   const signaler = (id, statut, detail = '', duree) => {
     const entree = { etape: id, statut, detail, duree };
@@ -108,15 +189,17 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
     const t = Date.now();
     return () => Date.now() - t;
   };
+  const reglageDe = (id) => reglages.find((r) => r.type === id);
 
-  // Démarche complète déjà faite avec exactement les mêmes réglages : on la reprend.
+  // Démarche complète déjà menée avec exactement les mêmes réglages : on la reprend.
   const complete = !reutiliserAnalyse && !reutiliserFiches && cibles.length === reglages.length;
-  const cle = complete ? await cleCache({ ...contexte, reglages, mode }) : null;
+  const adaptesDemandes = cibles.filter((id) => projet.parcours[id].adapte);
+  const cle = complete ? await cleCache({ ...contexte, reglages, mode, options, adaptesDemandes, references }) : null;
   if (cle && !forcer) {
     const cache = lireCache(cle);
     if (cache?.fiches) {
       etapes.forEach((id) => signaler(id, 'ok', 'Reprise d’une démarche identique déjà menée.'));
-      return { ...cache, depuisCache: true, journal: [...cache.journal, ...journal] };
+      return { ...cache, depuisCache: true, journal };
     }
   }
 
@@ -135,7 +218,7 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
       signaler(
         'analyse',
         'ok',
-        `${pluriel(analyse.corpus.length, 'exemple vérifié', 'exemples vérifiés')}, ${pluriel(analyse.erreurs_previsibles.length, 'erreur prévisible', 'erreurs prévisibles')}.${data.meta?.reprise ? ' Analyse obtenue avec un modèle de secours après une première tentative infructueuse.' : ''}`,
+        `${pluriel(analyse.corpus.length, 'exemple vérifié', 'exemples vérifiés')}, ${pluriel(analyse.erreurs.length, 'erreur typique', 'erreurs typiques')}.${data.meta?.reprise ? ' Analyse obtenue avec un modèle de secours après une première tentative infructueuse.' : ''}`,
         t()
       );
     } catch (e) {
@@ -148,7 +231,7 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
     }
   }
 
-  // 2. Rédaction, en parallèle -------------------------------------------
+  // 2. Rédaction des parcours (et du test de positionnement), en parallèle --
   const t2 = chrono();
   signaler('redaction', 'en_cours');
   const brutes = {};
@@ -156,38 +239,51 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
   const metas = {};
   if (reutiliserFiches) {
     cibles.forEach((id) => { if (projet.fiches[id]) { brutes[id] = ficheBrute(projet.fiches[id]); metas[id] = projet.meta?.[id] ?? {}; } });
+    if (projet.fiches.positionnement) brutes.positionnement = ficheBrute(projet.fiches.positionnement);
   } else {
-    await Promise.all(
-      cibles.map(async (id) => {
-        const r = reglages.find((x) => x.type === id);
+    await Promise.all([
+      ...cibles.map(async (id) => {
         try {
           const data = await appelerApi('/api/generer', {
             method: 'POST',
-            body: { ...contexte, parcours: r, analyse },
-            timeoutMs: 300000,
+            body: { ...contexte, parcours: reglageDe(id), analyse, reference: references[id] ?? '', passerelles: options.passerelles !== false },
+            timeoutMs: LONG,
           });
           brutes[id] = data.fiche;
-          metas[id] = { ...data.meta, reglage: r };
+          metas[id] = { ...data.meta, reference: Boolean(references[id]) };
         } catch (e) {
           erreurs[id] = e.message;
         }
-      })
-    );
+      }),
+      avecPositionnement &&
+        positionner({ contexte, analyse, reglages })
+          .then((test) => {
+            brutes.positionnement = test;
+          })
+          .catch((e) => {
+            erreurs.positionnement = e.message;
+          }),
+    ]);
   }
   const reussis = cibles.filter((id) => brutes[id]);
-  const detailRedaction = [
-    reussis.length ? `${reussis.map(nomParcours).join(', ')} : rédigé${reussis.length > 1 ? 's' : ''}.` : '',
-    ...Object.entries(erreurs).map(([id, m]) => `${nomParcours(id)} : ${m}`),
-  ]
-    .filter(Boolean)
-    .join(' ');
-  signaler('redaction', reutiliserFiches ? 'saute' : reussis.length ? 'ok' : 'erreur', reutiliserFiches ? 'Fiches existantes conservées, aucune nouvelle rédaction.' : detailRedaction, t2());
+  const rediges = [...reussis, ...(brutes.positionnement ? ['positionnement'] : [])];
+  signaler(
+    'redaction',
+    reutiliserFiches ? 'saute' : Object.keys(erreurs).length || !reussis.length ? 'erreur' : 'ok',
+    reutiliserFiches ? 'Fiches existantes conservées, aucune nouvelle rédaction.' : [
+      rediges.length ? `${rediges.map(nomDoc).join(', ')} : rédigé${rediges.length > 1 ? 's' : ''}.` : '',
+      Object.keys(references).filter((id) => reussis.includes(id)).length ? 'Fiches de référence utilisées comme modèles.' : '',
+      ...Object.entries(erreurs).map(([id, m]) => `${nomDoc(id)} : ${m}`),
+    ]
+      .filter(Boolean)
+      .join(' '),
+    t2()
+  );
   if (!reussis.length) return { analyse, fiches: {}, erreurs, journal };
 
-  // 3. Critique croisée ----------------------------------------------------
+  // 3. Critique croisée -----------------------------------------------------
   let critique = null;
-  let arretCritique = '';
-  const comptesRendus = {};
+  let arretCritique = "";
   if (etapes.includes('critique')) {
     const t3 = chrono();
     signaler('critique', 'en_cours');
@@ -200,14 +296,13 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
         onProgression: (detail) => signaler('critique', 'en_cours', detail) });
       critique = examen.critique;
       arretCritique = examen.arret;
-      const problemes = critique.parcours.flatMap((p) => p.problemes);
-      const graves = problemes.filter((p) => p.gravite !== 'mineur').length;
+      const nbItems = critique.parcours.reduce((n, p) => n + p.items.length, 0);
+      const nbMal = critique.parcours.reduce((n, p) => n + p.aRemplacer.length, 0);
+      const graves = critique.parcours.flatMap((p) => p.problemes).filter((x) => x.gravite !== 'mineur').length;
       signaler(
         'critique',
         examen.avertissements.length ? 'erreur' : 'ok',
-        examen.avertissements.length ? examen.avertissements.join(' ') : problemes.length
-          ? `${pluriel(problemes.length, 'problème')} relevé${problemes.length > 1 ? 's' : ''}, dont ${graves} à corriger.`
-          : 'Aucun problème relevé.',
+        examen.avertissements.length ? examen.avertissements.join(' ') : `${pluriel(nbItems, 'item contrôlé', 'items contrôlés')}, ${nbMal ? `${pluriel(nbMal, 'à remplacer', 'à remplacer')}` : 'tous alignés'}. ${graves ? `${pluriel(graves, 'problème de fiche', 'problèmes de fiche')} à corriger.` : ''}`.trim(),
         t3()
       );
     } catch (e) {
@@ -217,89 +312,133 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
     signaler('critique', 'saute', 'Étape non prévue en démarche rapide.');
   }
 
-  // 4. Révision ------------------------------------------------------------
+  // 4. Correction : remplacement ciblé ou révision complète ------------------
+  const remplaces = {};
   const revises = [];
-  if (etapes.includes('revision') && critique && !arretCritique) {
-    const aReviser = critique.parcours.filter((p) => p.statut !== 'erreur' && reussis.includes(p.parcours) && p.verdict === 'a_reviser');
-    if (!aReviser.length) {
-      signaler('revision', 'saute', 'Aucune fiche à réviser.');
+  const comptesRendus = {};
+  const alertes = {};
+  const echecsCorrection = [];
+  if (etapes.includes('correction') && critique && !arretCritique) {
+    const aCorriger = critique.parcours.filter((p) => p.statut !== 'erreur' && reussis.includes(p.parcours) && p.verdict === 'a_corriger');
+    if (!aCorriger.length) {
+      signaler('correction', 'saute', 'Aucune correction nécessaire.');
     } else {
       const t4 = chrono();
-      signaler('revision', 'en_cours');
+      signaler('correction', 'en_cours');
       await Promise.all(
-        aReviser.map(async (p) => {
+        aCorriger.map(async (p) => {
+          const id = p.parcours;
+          const graves = p.problemes.filter((x) => x.gravite !== 'mineur');
           try {
-            const data = await appelerApi('/api/reviser', {
-              method: 'POST',
-              body: {
-                ...contexte,
-                analyse,
-                parcours: reglages.find((r) => r.type === p.parcours),
-                fiche: brutes[p.parcours],
-                problemes: p.problemes,
-              },
-              timeoutMs: 300000,
-            });
-            brutes[p.parcours] = data.fiche;
-            comptesRendus[p.parcours] = data.compteRendu;
-            revises.push(p.parcours);
+            if (graves.length) {
+              // Problèmes de fiche : révision complète, items mal alignés compris.
+              const problemes = [
+                ...p.aRemplacer.map((x) => ({ gravite: 'bloquant', categorie: 'alignement', localisation: `item ${x.numero}`, constat: x.raison, correction: '' })),
+                ...p.problemes,
+              ];
+              const data = await appelerApi('/api/reviser', {
+                method: 'POST',
+                body: { ...contexte, analyse, parcours: reglageDe(id), fiche: brutes[id], problemes, passerelles: options.passerelles !== false },
+                timeoutMs: LONG,
+              });
+              brutes[id] = data.fiche;
+              comptesRendus[id] = data.compteRendu;
+              revises.push(id);
+            } else {
+              // Seulement des items mal alignés : on remplace ces items, et rien d'autre.
+              const r = await remplacerItems({ contexte, analyse, reglage: reglageDe(id), fiche: brutes[id], items: p.aRemplacer });
+              brutes[id] = r.fiche;
+              remplaces[id] = r.faits;
+              comptesRendus[id] = r.compteRendu;
+              p.aRemplacer.filter((x) => !r.faits.includes(x.numero)).forEach((x) => {
+                (alertes[id] ??= {})[x.numero] = x.raison;
+              });
+            }
           } catch (e) {
-            comptesRendus[p.parcours] = `Révision impossible : ${e.message}`;
+            echecsCorrection.push(id);
+            comptesRendus[id] = `Correction impossible : ${e.message}`;
+            p.aRemplacer.forEach((x) => {
+              (alertes[id] ??= {})[x.numero] = x.raison;
+            });
           }
         })
       );
-      const echecs = aReviser.filter((p) => !revises.includes(p.parcours));
-      signaler(
-        'revision',
-        revises.length ? 'ok' : 'erreur',
-        [
-          revises.length ? `${revises.map(nomParcours).join(', ')} : révisé${revises.length > 1 ? 's' : ''}.` : '',
-          echecs.length ? `${echecs.map((p) => nomParcours(p.parcours)).join(', ')} : révision impossible, fiche d’origine conservée.` : '',
-        ]
-          .filter(Boolean)
-          .join(' '),
-        t4()
-      );
+      const resume = aCorriger.map((p) => {
+        const id = p.parcours;
+        if (revises.includes(id)) return `${nomDoc(id)} : révisé.`;
+        if (remplaces[id]?.length) return `${nomDoc(id)} : ${pluriel(remplaces[id].length, 'item remplacé', 'items remplacés')}.`;
+        return `${nomDoc(id)} : correction impossible, à vérifier.`;
+      });
+      signaler('correction', echecsCorrection.length || Object.keys(alertes).length ? 'erreur' : 'ok', resume.join(' '), t4());
     }
-  } else if (etapes.includes('revision')) {
-    signaler('revision', 'saute', arretCritique ? 'Révision non lancée après l’erreur Albert.' : 'Pas de critique disponible.');
+  } else if (etapes.includes('correction')) {
+    signaler('correction', 'saute', arretCritique ? 'Correction non lancée après l’erreur Albert.' : 'Pas de critique disponible.');
   } else {
-    signaler('revision', 'saute', 'Étape non prévue en démarche rapide.');
+    signaler('correction', 'saute', 'Étape non prévue en démarche rapide.');
   }
 
-  // Niveau de Bloom estimé par la critique, pour les fiches non réécrites.
+  // Préparation des fiches (identifiants, alertes restantes).
   const fiches = {};
-  for (const id of reussis) {
-    const examen = critique?.parcours.find((p) => p.parcours === id);
+  for (const id of [...reussis, ...(brutes.positionnement ? ['positionnement'] : [])]) {
     const brute = brutes[id];
-    if (examen && !revises.includes(id)) {
-      brute.items = brute.items.map((it, n) => {
-        const verdict = examen.items.find((x) => x.numero === n + 1);
-        return verdict ? { ...it, bloom_verifie: verdict.bloom_reel } : it;
-      });
+    if (alertes[id]) {
+      brute.items = brute.items.map((it, n) => (alertes[id][n + 1] ? { ...it, alerte: alertes[id][n + 1] } : it));
     }
     fiches[id] = preparerFiche(brute);
   }
 
-  // 5. Relecture finale ----------------------------------------------------
+  // 5. Adaptation -------------------------------------------------------------
+  const aAdapter = reussis.filter((id) => projet.parcours[id].adapte);
+  if (arretCritique) {
+    signaler('adaptation', 'saute', 'Adaptation non lancée après l’erreur Albert.');
+  } else if (!aAdapter.length) {
+    signaler('adaptation', 'saute', 'Aucune version adaptée demandée.');
+  } else {
+    const t5 = chrono();
+    signaler('adaptation', 'en_cours');
+    const echecs = [];
+    await Promise.all(
+      aAdapter.map(async (id) => {
+        try {
+          if (reutiliserFiches && projet.fiches[`${id}_adapte`] && !revises.includes(id) && !remplaces[id]?.length) {
+            fiches[`${id}_adapte`] = projet.fiches[`${id}_adapte`];
+            return;
+          }
+          fiches[`${id}_adapte`] = preparerFiche(await adapter({ contexte, analyse, reglage: reglageDe(id), fiche: ficheBrute(fiches[id]) }));
+        } catch (e) {
+          echecs.push(`${nomDoc(id)} : ${e.message}`);
+        }
+      })
+    );
+    const faits = aAdapter.filter((id) => fiches[`${id}_adapte`]);
+    signaler(
+      'adaptation',
+      echecs.length ? 'erreur' : 'ok',
+      [faits.length ? `${faits.map(nomDoc).join(', ')} : version adaptée rédigée.` : '', ...echecs].filter(Boolean).join(' '),
+      t5()
+    );
+  }
+
+  // 6. Relecture finale ---------------------------------------------------------
+  const ids = Object.keys(fiches);
   let relecture = { signalements: [], avertissements: [], sources: {} };
-  const t5 = chrono();
+  const t6 = chrono();
   signaler('relecture', 'en_cours');
   if (arretCritique) {
     relecture.avertissements.push(arretCritique);
     signaler('relecture', 'saute', 'Relecture non lancée après l’erreur Albert.');
   } else {
     try {
-      relecture = await relireFiches(fiches, reussis, contexte);
+      relecture = await relireFiches(fiches, ids, contexte);
       const n = relecture.signalements.length;
       signaler(
         'relecture',
         relecture.avertissements.length ? 'erreur' : 'ok',
         [n ? `${pluriel(n, 'point')} à vérifier.` : 'Aucun point à vérifier.', ...relecture.avertissements].join(' '),
-        t5()
+        t6()
       );
     } catch (e) {
-      signaler('relecture', 'erreur', e.message, t5());
+      signaler('relecture', 'erreur', e.message, t6());
     }
   }
 
@@ -307,12 +446,12 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
     analyse,
     fiches,
     metas,
-    critique: critique ? { ...critique, revises, comptesRendus, date: new Date().toISOString() } : null,
+    critique: critique ? { ...critique, remplaces, revises, comptesRendus, date: new Date().toISOString() } : null,
     signalements: relecture.signalements,
     relecture: { sources: relecture.sources, avertissements: relecture.avertissements },
     erreurs,
     journal,
   };
-  if (cle && !Object.keys(erreurs).length && !journal.some((e) => e.statut === 'erreur')) ecrireCache(cle, { ...resultat, journal });
+  if (cle && !Object.keys(erreurs).length && !journal.some((e) => e.statut === 'erreur')) ecrireCache(cle, resultat);
   return resultat;
 }

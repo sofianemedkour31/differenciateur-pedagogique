@@ -22,7 +22,7 @@ export async function examinerFiches({ contexte, analyse, reglages, fiches, onPr
       if (BLOQUANTES.has(e.code)) arret = e.message;
       const erreur = String(e.message).slice(0, 800);
       avertissements.push(`${nom(r.type)} : ${erreur}`);
-      examens.push({ parcours: r.type, statut: 'erreur', erreur, verdict: 'a_reviser', items: [], problemes: [] });
+      examens.push({ parcours: r.type, statut: 'erreur', erreur, verdict: 'a_corriger', items: [], aRemplacer: [], problemes: [] });
     }
   }
 
@@ -47,7 +47,7 @@ export async function examinerFiches({ contexte, analyse, reglages, fiches, onPr
       if (!existant) p.problemes.push(probleme);
       else if (probleme.gravite === 'bloquant' || (probleme.gravite === 'important' && existant.gravite === 'mineur')) existant.gravite = probleme.gravite;
     }
-    if (p.statut === 'ok') p.verdict = p.problemes.some((x) => x.gravite !== 'mineur') ? 'a_reviser' : 'conforme';
+    if (p.statut === 'ok') p.verdict = p.aRemplacer?.length || p.problemes.some((x) => x.gravite !== 'mineur') ? 'a_corriger' : 'conforme';
   }
   const critique = {
     synthese: comparaison?.synthese ?? (reglages.length === 1 ? 'Examen approfondi du parcours demandé.' : 'Examens individuels des parcours. La comparaison globale reste à vérifier.'),

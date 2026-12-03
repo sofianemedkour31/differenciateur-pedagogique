@@ -18,7 +18,7 @@ export default async function handler(req, res) {
   if (refuserAcces(req, res)) return;
   const entree = RelireEntree.safeParse(req.body);
   if (!entree.success) return erreurValidation(res, entree.error);
-  const { champs, niveau, notion } = entree.data;
+  const { champs, niveau, notion, objectif } = entree.data;
   const texteParId = new Map(champs.map((c) => [c.id, c.texte]));
   const cle = cleAlbert(req);
   const sansCle = Promise.reject(new Error('aucune clé Albert disponible'));
@@ -43,8 +43,8 @@ export default async function handler(req, res) {
       : sansCle;
 
   const [orthographe, fond, grammalecte] = await Promise.allSettled([
-    appel(MODELES.relecture, utilisateurOrthographe({ champs, niveau, notion }), null, 2500),
-    appel(MODELES.raisonnement, utilisateurVerification({ champs, niveau, notion }), 'medium', 9000),
+    appel(MODELES.relecture, utilisateurOrthographe({ champs, niveau, notion, objectif }), null, 2500),
+    appel(MODELES.raisonnement, utilisateurVerification({ champs, niveau, notion, objectif }), 'medium', 9000),
     verifierChamps(champs),
   ]);
 

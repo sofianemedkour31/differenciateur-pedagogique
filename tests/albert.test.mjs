@@ -12,14 +12,14 @@ test('Albert : formats de repli, réparation et validation de la réponse', asyn
     appels.push(body);
     assert.equal(options.headers.Authorization, 'Bearer cle-de-test');
     if (appels.length === 1) return new Response('{"error":"format inconnu"}', { status: 422 });
-    const contenu = appels.length === 2 ? '{"titre":"incomplet"}' : JSON.stringify(FICHES_DEMO.soutien);
+    const contenu = appels.length === 2 ? '{"titre":"incomplet"}' : JSON.stringify(FICHES_DEMO.consolider);
     return Response.json({ choices: [{ message: { content: contenu }, finish_reason: 'stop' }] });
   };
   try {
     const resultat = await chatJSON({ modele: 'modele-test-reparation', systeme: 'Rédige une fiche.', utilisateur: 'Un exercice.', schema: FicheSchema, jsonSchema: FICHE_JSON_SCHEMA, cle: 'cle-de-test' });
     assert.equal(resultat.reparation, true);
     assert.equal(resultat.format, 'json_object');
-    assert.equal(resultat.donnees.titre, FICHES_DEMO.soutien.titre);
+    assert.equal(resultat.donnees.titre, FICHES_DEMO.consolider.titre);
     assert.equal(appels.length, 3);
     assert.equal(appels[0].response_format.type, 'json_schema');
     assert.equal(appels[1].response_format.type, 'json_object');
@@ -54,7 +54,7 @@ test('les paramètres de réflexion refusés sont retirés sans abandonner la va
     const body = JSON.parse(options.body);
     bodies.push(body);
     if (body.reasoning_effort) return new Response('{}', { status: 400 });
-    return Response.json({ choices: [{ message: { content: JSON.stringify(FICHES_DEMO.soutien) } }] });
+    return Response.json({ choices: [{ message: { content: JSON.stringify(FICHES_DEMO.consolider) } }] });
   };
   try {
     const demande = { modele: 'gpt-oss-test-repli', systeme: '', utilisateur: '', schema: FicheSchema,

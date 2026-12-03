@@ -1,8 +1,8 @@
 {
   "name": "differenciateur-pedagogique",
-  "version": "4.3.0",
+  "version": "5.0.0",
   "private": true,
-  "description": "Fiches A5 différenciées (taxonomie de Bloom) générées avec Albert API",
+  "description": "Documents A5 différenciés par degré de maîtrise, générés avec Albert API",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

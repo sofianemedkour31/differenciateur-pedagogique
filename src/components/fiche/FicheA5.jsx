@@ -1,7 +1,7 @@
 // Rendu d'une fiche au format A5 (148 × 210 mm), identique à l'écran et à l'impression.
 import { useEffect, useRef } from 'react';
 import { Cible, Picto, SymboleParcours } from './Pictogrammes';
-import { parcoursParId } from '@/lib/pedagogie';
+import { infoDocument, parcoursParId } from '@/lib/pedagogie';
 
 const MOTIF_TROU = /(…+|\.{3,}|_{3,})/;
 const aUnTrou = (texte) => MOTIF_TROU.test(texte ?? '');
@@ -30,14 +30,17 @@ function TexteAvecTrous({ texte, reponse }) {
  */
 function lignesReponse(item, fiche) {
   if (aUnTrou(item.enonce) || aUnChoix(item.enonce)) return 0;
-  return Number(item.bloom) >= 5 && !fiche.production ? 2 : 1;
+  // Deux lignes pour justifier, si la page n'a ni production écrite ni passerelle.
+  return ['justifier', 'corriger'].includes(item.tache) && !fiche.production && !fiche.plus_loin ? 2 : 1;
 }
 
 export default function FicheA5({ fiche, parcours, options = {}, corrige = false, onDebordement }) {
   const contenu = useRef(null);
-  const p = parcoursParId(parcours);
+  const p = infoDocument(parcours);
+  const test = parcours === 'positionnement';
   const repere = options.repere === 'explicite' ? p.nom : p.nomNeutre;
   const coupsDePouce = options.coupsDePouce !== false;
+  const passerelles = options.passerelles !== false;
 
   useEffect(() => {
     if (!onDebordement || !contenu.current) return;
@@ -57,7 +60,7 @@ export default function FicheA5({ fiche, parcours, options = {}, corrige = false
 
   return (
     <article
-      className={`feuille feuille--${parcours} ${corrige ? 'feuille--corrige' : ''}`}
+      className={`feuille feuille--${parcours} ${p.adapte ? 'feuille--adapte' : ''} ${corrige ? 'feuille--corrige' : ''}`}
       aria-label={`Fiche ${p.nom}${corrige ? ', corrigé' : ''}`}
     >
       <div className="feuille__contenu" ref={contenu}>
@@ -73,8 +76,8 @@ export default function FicheA5({ fiche, parcours, options = {}, corrige = false
             </div>
           )}
           <span className="feuille__repere">
-            <SymboleParcours forme={p.symbole} />
-            {corrige ? p.nom : repere}
+            {p.symbole && <SymboleParcours forme={p.symbole} />}
+            {corrige || test ? p.nom : repere}
           </span>
         </header>
 
@@ -130,6 +133,11 @@ export default function FicheA5({ fiche, parcours, options = {}, corrige = false
                 <div>
                   <TexteAvecTrous texte={item.enonce} reponse={remplir ? item.reponse : undefined} />
                   {corrige && !remplir && <span className="feuille__reponse">→ {item.reponse}</span>}
+                  {corrige && test && (
+                    <span className="feuille__coup">
+                      Repère le parcours {parcoursParId(item.parcours)?.nom ?? item.parcours}. {item.erreur_revelatrice}
+                    </span>
+                  )}
                   {!corrige && coupsDePouce && item.coup_de_pouce && (
                     <span className="feuille__coup">Coup de pouce : {item.coup_de_pouce}</span>
                   )}
@@ -152,6 +160,43 @@ export default function FicheA5({ fiche, parcours, options = {}, corrige = false
               <div className="seyes" style={{ '--lignes': fiche.production.lignes || 3 }} />
             )}
           </section>
+        )}
+
+        {passerelles && (fiche.plus_loin || fiche.reprise) && (
+          <div className="feuille__passerelles">
+            {fiche.reprise && (
+              <section className="feuille__reprise">
+                <h2>Je reprends</h2>
+                <p>{fiche.reprise.conseil}</p>
+                {fiche.reprise.exemple_enonce && (
+                  <p>
+                    Exemple : <TexteAvecTrous texte={fiche.reprise.exemple_enonce} reponse={fiche.reprise.exemple_reponse} />
+                    {!aUnTrou(fiche.reprise.exemple_enonce) && <b> → {fiche.reprise.exemple_reponse}</b>}
+                  </p>
+                )}
+              </section>
+            )}
+            {fiche.plus_loin && (
+              <section className="feuille__plus-loin">
+                <h2>Je vais plus loin</h2>
+                <p>
+                  <TexteAvecTrous
+                    texte={fiche.plus_loin.enonce}
+                    reponse={corrige && aUnTrou(fiche.plus_loin.enonce) ? fiche.plus_loin.reponse : undefined}
+                  />
+                  {corrige && !aUnTrou(fiche.plus_loin.enonce) && <b> → {fiche.plus_loin.reponse}</b>}
+                </p>
+                {!corrige && !aUnTrou(fiche.plus_loin.enonce) && <div className="seyes" style={{ '--lignes': 1 }} />}
+              </section>
+            )}
+          </div>
+        )}
+
+        {test && corrige && fiche.regle_decision && (
+          <footer className="feuille__criteres">
+            <h2>Répartir les élèves</h2>
+            <p className="m-0">{fiche.regle_decision}</p>
+          </footer>
         )}
 
         {fiche.criteres?.length > 0 && (

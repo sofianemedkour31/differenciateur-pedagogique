@@ -13,15 +13,16 @@ test('une critique échouée peut être relancée ; seule une démarche réussie
   globalThis.fetch = async (url) => {
     appels.push(url);
     if (url === '/api/analyser') return Response.json({ analyse: ANALYSE_DEMO });
-    if (url === '/api/generer') return Response.json({ fiche: FICHES_DEMO.soutien, meta: {} });
+    if (url === '/api/generer') return Response.json({ fiche: FICHES_DEMO.consolider, meta: {} });
     if (url === '/api/critiquer') return panne ? Response.json({ erreur: 'Service indisponible' }, { status: 502 }) : Response.json({ critique: CRITIQUE_DEMO });
     if (url === '/api/relire') return Response.json({ signalements: [], sources: {}, avertissements: [] });
     throw new Error(`Appel inattendu : ${url}`);
   };
   try {
     const projet = projetVide();
-    projet.parcours.defi.actif = false;
-    const demande = { projet, cibles: ['soutien'] };
+    projet.parcours.approfondir.actif = false;
+    projet.parcours.entrainer.actif = false;
+    const demande = { projet, cibles: ['consolider'] };
     const echec = await lancerDemarche(demande);
     assert.equal(echec.journal.find((e) => e.etape === 'critique').statut, 'erreur');
     panne = false;
@@ -42,7 +43,7 @@ test('une clé absente ou refusée et un quota atteint arrêtent la démarche av
     for (const code of ['ALBERT_KEY_MISSING', 'ALBERT_KEY_REJECTED', 'ALBERT_QUOTA']) {
       const appels = [];
       globalThis.fetch = async (url) => { appels.push(url); return Response.json({ erreur: 'Vérifiez les réglages Albert.', code }, { status: 503 }); };
-      await assert.rejects(lancerDemarche({ projet: projetVide(), cibles: ['soutien'] }), (e) => e.code === code);
+      await assert.rejects(lancerDemarche({ projet: projetVide(), cibles: ['consolider'] }), (e) => e.code === code);
       assert.deepEqual(appels, ['/api/analyser']);
     }
   } finally { globalThis.fetch = initial; delete globalThis.localStorage; }

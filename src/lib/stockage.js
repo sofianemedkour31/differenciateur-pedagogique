@@ -1,6 +1,7 @@
 // Bibliothèque de fiches, enregistrée uniquement dans le navigateur de l'enseignant.
 // Chaque collègue a donc sa propre bibliothèque ; l'échange passe par des fichiers JSON.
-import { titreProjet } from './projet';
+import { migrerProjet, titreProjet } from './projet';
+import { ficheEnTexte } from './prompts';
 import { validerProjetImporte } from './importation';
 
 const CLE = 'dp:bibliotheque';
@@ -47,14 +48,61 @@ function versEnregistrement(projet) {
 export function listerFiches() {
   return lire().map(({ donnees, ...meta }) => ({
     ...meta,
-    parcours: Object.keys(donnees?.fiches ?? {}).filter((p) => donnees.fiches[p]),
+    documents: Object.keys(migrerProjet(donnees).fiches),
   }));
+}
+
+/** Marque ou démarque une fiche comme fiche de référence (modèle pour les générations suivantes). */
+export function basculerReference(id) {
+  const liste = lire();
+  const ligne = liste.find((f) => f.id === id);
+  if (!ligne) return false;
+  ligne.reference = !ligne.reference;
+  ecrire(liste);
+  return ligne.reference;
+}
+
+const mots = (t) =>
+  new Set(
+    String(t ?? '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .split(/[^a-z0-9]+/)
+      .filter((m) => m.length > 2 && !['les', 'des', 'une', 'par', 'pour', 'avec'].includes(m))
+  );
+const proximite = (a, b) => {
+  const x = mots(a);
+  const y = mots(b);
+  if (!x.size || !y.size) return 0;
+  let communs = 0;
+  x.forEach((m) => y.has(m) && communs++);
+  return communs / Math.min(x.size, y.size);
+};
+
+/**
+ * Pour chaque parcours, le texte d'une fiche de référence proche (même notion ou notion voisine),
+ * à donner en modèle au rédacteur. Renvoie { consolider: '…', entrainer: '…' }.
+ */
+export function referencesPour(projet) {
+  const cible = `${projet.notion} ${projet.objectif}`;
+  const candidates = lire()
+    .filter((f) => f.reference && f.id !== projet.id)
+    .map((f) => ({ f, score: proximite(cible, `${f.notion} ${f.donnees?.objectif ?? ''} ${f.titre}`) }))
+    .filter((x) => x.score >= 0.5)
+    .sort((a, b) => b.score - a.score);
+  const resultat = {};
+  for (const id of ['consolider', 'entrainer', 'approfondir']) {
+    const trouvee = candidates.map((x) => migrerProjet(x.f.donnees).fiches[id]).find(Boolean);
+    if (trouvee) resultat[id] = ficheEnTexte(trouvee).slice(0, 5000);
+  }
+  return resultat;
 }
 
 export function chargerFiche(id) {
   const ligne = lire().find((f) => f.id === id);
   if (!ligne) throw new Error('Cette fiche n’existe plus dans la bibliothèque de ce navigateur.');
-  return { ...ligne.donnees, id: ligne.id };
+  return { ...migrerProjet(ligne.donnees), id: ligne.id };
 }
 
 export function enregistrerFiche(projet) {
@@ -98,12 +146,12 @@ export function supprimerFiche(id) {
 /** Fichier d'échange pour une seule fiche (à envoyer à un collègue). */
 export function exporterFiche(projet) {
   const { id, ...donnees } = projet;
-  return { format: FORMAT_FICHE, version: 4, exporteLe: maintenant(), projet: donnees };
+  return { format: FORMAT_FICHE, version: 5, exporteLe: maintenant(), projet: donnees };
 }
 
 /** Sauvegarde complète de la bibliothèque de ce navigateur. */
 export function exporterBibliotheque() {
-  return { format: FORMAT_BIBLIOTHEQUE, version: 4, exporteLe: maintenant(), fiches: lire() };
+  return { format: FORMAT_BIBLIOTHEQUE, version: 5, exporteLe: maintenant(), fiches: lire() };
 }
 
 /**
@@ -116,9 +164,9 @@ export function importerDonnees(json) {
   else if (json?.format === FORMAT_BIBLIOTHEQUE && Array.isArray(json.fiches)) projets = json.fiches.map((f) => f?.donnees);
   else if (json?.fiches && json?.parcours) projets = [json];
   if (!projets.length) throw new Error('Ce fichier ne contient aucune fiche du différenciateur.');
-  // Tout valider avant la première écriture pour éviter les imports partiels.
-  projets = projets.map(validerProjetImporte);
 
+  // Validation complète avant la première écriture : aucun import partiel.
+  projets = projets.map(validerProjetImporte);
   const liste = lire();
   const date = maintenant();
   for (const projet of projets) {

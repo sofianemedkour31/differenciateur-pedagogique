@@ -1,17 +1,19 @@
-// Colonne de gauche : exercice de départ, notion, réglage des parcours.
-import { useCallback, useRef, useState } from 'react';
+// Colonne de gauche : objectif de séance, exercice de départ, parcours et documents.
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Camera, CircleCheck, CircleDashed, CircleMinus, FileUp, LoaderCircle, PenLine, RotateCcw, TriangleAlert } from 'lucide-react';
+import { Camera, FileUp, CircleCheck, CircleDashed, CircleMinus, LoaderCircle, PenLine, RotateCcw, TriangleAlert } from 'lucide-react';
 import { Alerte, Bouton, Champ, Segment } from '../ui';
 import { SymboleParcours } from '../fiche/Pictogrammes';
-import { BLOOM, ETAYAGES, NIVEAUX, NOTIONS, PARCOURS, bloomParId } from '@/lib/pedagogie';
+import { ADAPTATION, NIVEAUX, NOTIONS, PARCOURS } from '@/lib/pedagogie';
 import { incoherencesReglages } from '@/lib/controles';
 import { appelerApi, compresserImage } from '@/lib/client';
 import { notifier } from '@/lib/notifier';
-import { EXERCICE_EXEMPLE, LECON_EXEMPLE, NOTION_EXEMPLE } from '@/lib/exemple';
+import { EXERCICE_EXEMPLE, LECON_EXEMPLE, NOTION_EXEMPLE, OBJECTIF_EXEMPLE, PERIMETRE_EXEMPLE } from '@/lib/exemple';
+import { listerFiches } from '@/lib/stockage';
 import { ETAPES, MODES } from '@/lib/demarche';
 
-const COULEURS = { soutien: 'text-soutien', defi: 'text-defi', accessible: 'text-accessible' };
+export const COULEURS = { consolider: 'text-consolider', entrainer: 'text-entrainer', approfondir: 'text-approfondir' };
+
 const ImportPDF = dynamic(() => import('./ImportPDF'), { ssr: false });
 
 function Etape({ numero, titre, children }) {
@@ -26,10 +28,16 @@ function Etape({ numero, titre, children }) {
   );
 }
 
+const VARIABLES = [
+  ['contexte', 'Contexte'],
+  ['exceptions', 'Exceptions'],
+  ['tache', 'Tâche'],
+  ['etayage', 'Étayage'],
+];
+
 function ReglageParcours({ parcours, reglage, onChange }) {
-  const b = bloomParId(reglage.bloom);
   return (
-    <div className={`rounded border ${reglage.actif ? 'border-filet' : 'border-dashed border-filet'} `}>
+    <div className={`rounded border ${reglage.actif ? 'border-filet' : 'border-dashed border-filet'}`}>
       <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
         <input
           type="checkbox"
@@ -42,59 +50,59 @@ function ReglageParcours({ parcours, reglage, onChange }) {
             <SymboleParcours forme={parcours.symbole} className={`h-3 w-3 ${COULEURS[parcours.id]}`} />
             {parcours.nom}
           </span>
-          <span className="block text-[0.82rem] text-gris">{parcours.description}</span>
+          <span className="block text-[0.82rem] text-gris">{parcours.pourQui}</span>
         </span>
       </label>
       {reglage.actif && (
         <div className="grid gap-3 border-t border-filet-clair px-3 py-3">
-          <Champ label="Niveau de Bloom visé" aide={`Verbes : ${b.verbes}.`}>
-            {(id) => (
+          <dl className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-0.5 text-[0.82rem]">
+            {VARIABLES.map(([cle, libelle]) => (
+              <div key={cle} className="contents">
+                <dt className="text-gris">{libelle}</dt>
+                <dd>{parcours.variables[cle]}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <label className="flex items-center gap-2 text-[0.9rem] font-semibold">
+              Items
               <select
-                id={id}
-                className="saisie"
-                value={reglage.bloom}
-                onChange={(e) => onChange({ ...reglage, bloom: Number(e.target.value) })}
+                className="saisie saisie--compacte w-16"
+                value={reglage.nbItems}
+                onChange={(e) => onChange({ ...reglage, nbItems: Number(e.target.value) })}
               >
-                {BLOOM.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.id}. {n.nom}
+                {[3, 4, 5, 6, 7, 8].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
                   </option>
                 ))}
               </select>
-            )}
-          </Champ>
-          <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
-            <div>
-              <span className="champ__label">Étayage</span>
-              <Segment
-                nom={`etayage-${parcours.id}`}
-                libelle={`Étayage du parcours ${parcours.nom}`}
-                valeur={reglage.etayage}
-                onChange={(v) => onChange({ ...reglage, etayage: v })}
-                options={ETAYAGES.map((e) => ({ valeur: e.id, libelle: e.nom, titre: e.resume }))}
+            </label>
+            <label className="flex items-center gap-2 text-[0.9rem]" title={ADAPTATION.description}>
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[var(--color-bleu)]"
+                checked={reglage.adapte}
+                onChange={(e) => onChange({ ...reglage, adapte: e.target.checked })}
               />
-            </div>
-            <Champ label="Items">
-              {(id) => (
-                <select
-                  id={id}
-                  className="saisie w-20"
-                  value={reglage.nbItems}
-                  onChange={(e) => onChange({ ...reglage, nbItems: Number(e.target.value) })}
-                >
-                  {[3, 4, 5, 6, 7, 8].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Champ>
+              Version adaptée en plus
+            </label>
           </div>
-          <p className="text-[0.8rem] text-gris">{ETAYAGES.find((e) => e.id === reglage.etayage)?.resume}.</p>
         </div>
       )}
     </div>
+  );
+}
+
+function Option({ coche, onChange, titre, aide }) {
+  return (
+    <label className="flex items-start gap-2.5">
+      <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--color-bleu)]" checked={coche} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <span className="block font-semibold">{titre}</span>
+        <span className="block text-[0.82rem] text-gris">{aide}</span>
+      </span>
+    </label>
   );
 }
 
@@ -104,9 +112,12 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
   const [pdf, setPdf] = useState(null);
   const fermerPDF = useCallback(() => setPdf(null), []);
   const [ocr, setOcr] = useState(false);
-  const incoherences = incoherencesReglages(projet.parcours);
+  const [nbReferences, setNbReferences] = useState(0);
+  useEffect(() => setNbReferences(listerFiches().filter((f) => f.reference).length), []);
+  const incoherences = incoherencesReglages(projet);
   const aucunActif = !PARCOURS.some((p) => projet.parcours[p.id].actif);
-  const sourceTropCourte = projet.source.trim().length < 10;
+  const incomplet = projet.source.trim().length < 10 || (projet.objectif ?? '').trim().length < 10;
+  const majOption = (cle, valeur) => majProjet((p) => ({ ...p, options: { ...p.options, [cle]: valeur } }));
   const modeDemarche = etapes.redaction?.statut === 'saute' ? 'approfondie' : projet.mode ?? 'approfondie';
   const etapesPrevues = ETAPES.filter((e) => MODES[modeDemarche].etapes.includes(e.id));
   const indexCourant = etapesPrevues.findIndex((e) => etapes[e.id]?.statut === 'en_cours');
@@ -137,12 +148,78 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
         onGenerer();
       }}
     >
-      <Etape numero={1} titre="Exercice de départ">
-        <Champ label="Collez l’exercice tel que vous le donnez à la classe" aide={`${projet.source.length} caractères. Notez les zones à compléter avec « …… ».`}>
+      <Etape numero={1} titre="Objectif de séance">
+        <div className="grid grid-cols-[6.5rem_1fr] gap-3">
+          <Champ label="Classe">
+            {(id) => (
+              <select id={id} className="saisie" value={projet.niveau} onChange={(e) => majProjet((p) => ({ ...p, niveau: e.target.value }))}>
+                {NIVEAUX.map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            )}
+          </Champ>
+          <Champ label="Notion">
+            {(id) => (
+              <>
+                <input
+                  id={id}
+                  list="liste-notions"
+                  className="saisie"
+                  value={projet.notion}
+                  onChange={(e) => majProjet((p) => ({ ...p, notion: e.target.value }))}
+                />
+                <datalist id="liste-notions">
+                  {Object.values(NOTIONS)
+                    .flat()
+                    .map((n) => (
+                      <option key={n} value={n} />
+                    ))}
+                </datalist>
+              </>
+            )}
+          </Champ>
+        </div>
+        <Champ
+          label="Ce que l’élève doit savoir faire à la fin de la séance"
+          aide="Albert ne modifie jamais cet objectif : chaque item doit le servir."
+        >
           {(id) => (
             <textarea
               id={id}
-              rows={9}
+              rows={3}
+              required
+              className="saisie"
+              value={projet.objectif}
+              placeholder="Exemple : écrire au pluriel les noms terminés par -al, exceptions comprises."
+              onChange={(e) => majProjet((p) => ({ ...p, objectif: e.target.value }))}
+            />
+          )}
+        </Champ>
+        <Champ label="Hors périmètre aujourd’hui (facultatif)" aide="Ce qu’aucun document ne doit faire travailler.">
+          {(id) => (
+            <textarea
+              id={id}
+              rows={2}
+              className="saisie"
+              value={projet.perimetre}
+              onChange={(e) => majProjet((p) => ({ ...p, perimetre: e.target.value }))}
+            />
+          )}
+        </Champ>
+        <Champ label="Compétence du programme (facultatif)">
+          {(id) => (
+            <input id={id} className="saisie" value={projet.competence} onChange={(e) => majProjet((p) => ({ ...p, competence: e.target.value }))} />
+          )}
+        </Champ>
+      </Etape>
+
+      <Etape numero={2} titre="Exercice de départ et leçon">
+        <Champ label="Exercice tel que vous le donnez à la classe" aide={`${projet.source.length} caractères. Notez les zones à compléter avec « …… ».`}>
+          {(id) => (
+            <textarea
+              id={id}
+              rows={8}
               className="saisie font-mono text-[0.88rem]"
               value={projet.source}
               onChange={(e) => majProjet((p) => ({ ...p, source: e.target.value }))}
@@ -161,65 +238,30 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
             taille="petit"
             variante="discret"
             icone={RotateCcw}
-            onClick={() => majProjet((p) => ({ ...p, source: EXERCICE_EXEMPLE, notion: NOTION_EXEMPLE, lecon: LECON_EXEMPLE }))}
+            onClick={() =>
+              majProjet((p) => ({
+                ...p,
+                source: EXERCICE_EXEMPLE,
+                notion: NOTION_EXEMPLE,
+                lecon: LECON_EXEMPLE,
+                objectif: OBJECTIF_EXEMPLE,
+                perimetre: PERIMETRE_EXEMPLE,
+              }))
+            }
           >
             Charger l’exemple
           </Bouton>
         </div>
-      </Etape>
-
-      <Etape numero={2} titre="Notion et leçon">
-        <div className="grid grid-cols-[6.5rem_1fr] gap-3">
-          <Champ label="Classe">
-            {(id) => (
-              <select id={id} className="saisie" value={projet.niveau} onChange={(e) => majProjet((p) => ({ ...p, niveau: e.target.value }))}>
-                {NIVEAUX.map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            )}
-          </Champ>
-          <Champ label="Notion travaillée">
-            {(id) => (
-              <>
-                <input
-                  id={id}
-                  list="liste-notions"
-                  className="saisie"
-                  value={projet.notion}
-                  placeholder="Déduite de l’exercice si vide"
-                  onChange={(e) => majProjet((p) => ({ ...p, notion: e.target.value }))}
-                />
-                <datalist id="liste-notions">
-                  {Object.values(NOTIONS)
-                    .flat()
-                    .map((n) => (
-                      <option key={n} value={n} />
-                    ))}
-                </datalist>
-              </>
-            )}
-          </Champ>
-        </div>
-        <Champ
-          label="Leçon de référence (facultatif)"
-          aide="Collez la trace écrite de la classe : le rappel de la fiche reprendra vos formulations."
-        >
+        <Champ label="Leçon de la classe (facultatif)" aide="Le rappel des fiches reprendra vos formulations.">
           {(id) => (
-            <textarea
-              id={id}
-              rows={3}
-              className="saisie"
-              value={projet.lecon}
-              onChange={(e) => majProjet((p) => ({ ...p, lecon: e.target.value }))}
-            />
+            <textarea id={id} rows={3} className="saisie" value={projet.lecon} onChange={(e) => majProjet((p) => ({ ...p, lecon: e.target.value }))} />
           )}
         </Champ>
       </Etape>
 
-      <Etape numero={3} titre="Parcours">
+      <Etape numero={3} titre="Parcours et documents">
         <p className="-mt-1 text-[0.86rem] text-gris">
-          Tous les parcours visent le même objectif. Seuls le niveau de Bloom et l’étayage changent.
+          Trois degrés de maîtrise du même objectif. Ce sont les variables didactiques qui changent, pas l’activité.
         </p>
         {PARCOURS.map((p) => (
           <ReglageParcours
@@ -229,6 +271,30 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
             onChange={(r) => majProjet((pr) => ({ ...pr, parcours: { ...pr.parcours, [p.id]: r } }))}
           />
         ))}
+        <div className="grid gap-2.5 rounded border border-filet-clair bg-[#f8f9fb] px-3 py-3 text-[0.9rem]">
+          <Option
+            coche={projet.options.positionnement}
+            onChange={(v) => majOption('positionnement', v)}
+            titre="Test de positionnement"
+            aide="4 ou 5 items pour répartir les élèves selon leurs erreurs."
+          />
+          <Option
+            coche={projet.options.passerelles}
+            onChange={(v) => majOption('passerelles', v)}
+            titre="Passerelles"
+            aide="« Je vais plus loin » et « Je reprends » sur chaque fiche."
+          />
+          <Option
+            coche={projet.options.references}
+            onChange={(v) => majOption('references', v)}
+            titre="Mes fiches de référence"
+            aide={
+              nbReferences
+                ? `${nbReferences} fiche${nbReferences > 1 ? 's' : ''} marquée${nbReferences > 1 ? 's' : ''} dans la bibliothèque, utilisée${nbReferences > 1 ? 's' : ''} comme modèle pour une notion proche.`
+                : 'Marquez vos meilleures fiches dans la bibliothèque : elles serviront de modèle.'
+            }
+          />
+        </div>
         {incoherences.map((m) => (
           <Alerte key={m} type="attention">
             {m}
@@ -254,9 +320,9 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
           className="w-full"
           icone={PenLine}
           chargement={enCours}
-          disabled={aucunActif || sourceTropCourte}
+          disabled={aucunActif || incomplet}
         >
-          {enCours ? 'Génération en cours…' : 'Générer les fiches'}
+          {enCours ? 'Génération en cours…' : 'Générer les documents'}
         </Bouton>
         {etapeCourante && (
           <p className="mt-2 flex items-center gap-1.5 text-[0.84rem] text-gris" aria-live="polite">

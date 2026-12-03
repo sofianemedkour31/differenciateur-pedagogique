@@ -39,8 +39,8 @@ test('un refus des paramètres ne déclenche jamais une critique sans raisonneme
   } finally { globalThis.fetch = initial; }
 });
 
-test('un examen incomplet est refusé et une réponse fausse reste bloquante même classée mineure', () => {
-  const donnees = { reglages: [reglages[0]], fiches: { soutien: FICHES_DEMO.soutien }, portee: 'parcours' };
+test('un examen incomplet est refusé et un item à réponse fausse est désigné pour remplacement', () => {
+  const donnees = { reglages: [reglages[0]], fiches: { consolider: FICHES_DEMO.consolider }, portee: 'parcours' };
   const critique = structuredClone(CRITIQUE_DEMO);
   critique.parcours = [critique.parcours[0]];
   critique.parcours[0].items.pop();
@@ -49,8 +49,9 @@ test('un examen incomplet est refusé et une réponse fausse reste bloquante mê
   complete.parcours[0].items[0].reponse_juste = false;
   complete.parcours[0].problemes = [{ categorie: 'reponse', gravite: 'mineur', localisation: 'item 1', constat: 'Réponse fausse.', correction: '' }];
   const r = validerCritique(complete, donnees);
-  assert.equal(r.parcours[0].verdict, 'a_reviser');
-  assert.equal(r.parcours[0].problemes[0].gravite, 'bloquant');
+  assert.equal(r.parcours[0].verdict, 'a_corriger');
+  assert.equal(r.parcours[0].aRemplacer[0].numero, 1);
+  assert.match(r.parcours[0].aRemplacer[0].raison, /réponse attendue fausse/);
 });
 
 test('les examens sont répartis par parcours puis comparés globalement, avec fusion des problèmes', async () => {
@@ -72,7 +73,7 @@ test('les examens sont répartis par parcours puis comparés globalement, avec f
     assert.ok(appels.slice(0, 3).every((a) => a.reglages.length === 1 && Object.keys(a.fiches).length === 1));
     assert.equal(appels[3].reglages.length, 3);
     assert.equal(r.critique.verification_progression, true);
-    assert.equal(r.critique.parcours[0].verdict, 'a_reviser');
+    assert.equal(r.critique.parcours[0].verdict, 'a_corriger');
     assert.equal(r.avertissements.length, 0);
   } finally { globalThis.fetch = initial; }
 });
@@ -81,13 +82,13 @@ test('une critique partielle distingue un parcours non vérifié et une comparai
   const initial = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
     const body = JSON.parse(options.body);
-    if (body.portee === 'comparaison' || body.reglages[0].type === 'defi') return Response.json({ erreur: 'Délai dépassé.', code: 'ALBERT_TIMEOUT' }, { status: 504 });
+    if (body.portee === 'comparaison' || body.reglages[0].type === 'approfondir') return Response.json({ erreur: 'Délai dépassé.', code: 'ALBERT_TIMEOUT' }, { status: 504 });
     return Response.json({ critique: structuredClone(CRITIQUE_DEMO) });
   };
   try {
     const r = await examinerFiches({ contexte, analyse: ANALYSE_DEMO, reglages, fiches: FICHES_DEMO });
-    assert.equal(r.critique.parcours.find((p) => p.parcours === 'defi').statut, 'erreur');
-    assert.equal(r.critique.parcours.find((p) => p.parcours === 'soutien').statut, 'ok');
+    assert.equal(r.critique.parcours.find((p) => p.parcours === 'approfondir').statut, 'erreur');
+    assert.equal(r.critique.parcours.find((p) => p.parcours === 'consolider').statut, 'ok');
     assert.equal(r.critique.verification_progression, false);
     assert.equal(r.avertissements.length, 2);
   } finally { globalThis.fetch = initial; }
@@ -108,9 +109,9 @@ test('la relance de critique conserve les fiches et ne rappelle ni analyse ni r�
   };
   try {
     const projet = { ...projetVide(), analyse: ANALYSE_DEMO, fiches: Object.fromEntries(Object.entries(FICHES_DEMO).map(([id, f]) => [id, preparerFiche(f)])) };
-    projet.fiches.soutien.titre = 'Ma fiche conservée';
-    const r = await lancerDemarche({ projet, cibles: ['soutien', 'defi'], reutiliserFiches: true, forcer: true });
-    assert.equal(r.fiches.soutien.titre, 'Ma fiche conservée');
+    projet.fiches.consolider.titre = 'Ma fiche conservée';
+    const r = await lancerDemarche({ projet, cibles: ['consolider', 'approfondir'], reutiliserFiches: true, forcer: true });
+    assert.equal(r.fiches.consolider.titre, 'Ma fiche conservée');
     assert.ok(appels.every((u) => u === '/api/critiquer' || u === '/api/relire'));
     assert.equal(r.journal.find((e) => e.etape === 'redaction').statut, 'saute');
   } finally { globalThis.fetch = initial; }
