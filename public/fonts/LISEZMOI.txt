@@ -1,0 +1,23 @@
+Police Luciole (facultative, recommandée pour les fiches élèves)
+
+Luciole est une police conçue pour les lecteurs malvoyants, très lisible pour
+les jeunes élèves. Elle est distribuée sous licence libre (CC BY 4.0) :
+https://www.luciole-vision.com
+
+Luciole est utilisée si elle est installée sur l’ordinateur. Pour la fournir
+à tous les utilisateurs depuis le serveur :
+
+1. Téléchargez l'archive sur le site.
+2. Placez dans ce dossier les fichiers :
+     Luciole-Regular.woff2
+     Luciole-Bold.woff2
+3. Dans src/styles/globals.css, remplacez les deux sources « local(...) »
+   des règles @font-face par :
+     src: url('/fonts/Luciole-Regular.woff2') format('woff2');
+     src: url('/fonts/Luciole-Bold.woff2') format('woff2');
+   (si l'archive ne contient que des .ttf, convertissez-les en .woff2 ou
+   adaptez les deux sources au format truetype).
+
+Sans ces fichiers, les fiches utilisent Atkinson Hyperlegible, chargée
+automatiquement depuis les dépendances locales, sans téléchargement Google
+pendant la compilation.

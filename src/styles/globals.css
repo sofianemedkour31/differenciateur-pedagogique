@@ -1,0 +1,729 @@
+@import 'tailwindcss';
+
+/* ------------------------------------------------------------------ */
+/* Jetons                                                               */
+/* ------------------------------------------------------------------ */
+
+@theme {
+  --color-encre: #1c2340;
+  --color-gris: #565e72;
+  --color-gris-clair: #8a91a3;
+  --color-filet: #cfd4dd;
+  --color-filet-clair: #e4e7ed;
+  --color-bureau: #eceef2;
+  --color-papier: #ffffff;
+  --color-bleu: #233b8f;
+  --color-bleu-fonce: #172a6e;
+  --color-bleu-voile: #e9edf8;
+  --color-soutien: #2c5c8f;
+  --color-defi: #95560a;
+  --color-accessible: #2d6a4f;
+  --color-attention: #8a5200;
+  --color-attention-fond: #fff4e0;
+  --color-erreur: #b3261e;
+  --color-erreur-fond: #fdeceb;
+  --color-ok: #2d6a4f;
+  --color-ok-fond: #e8f3ed;
+
+  --font-sans: var(--font-public-sans, 'Public Sans'), 'Segoe UI', Arial, sans-serif;
+  --font-fiche: 'Luciole', var(--font-atkinson, 'Atkinson Hyperlegible'), Verdana, sans-serif;
+}
+
+/* Luciole installée sur l’ordinateur (facultative, licence CC BY 4.0).
+   Pour servir les fichiers depuis l’application, voir public/fonts/LISEZMOI.txt. */
+@font-face {
+  font-family: 'Luciole';
+  src: local('Luciole'), local('Luciole Regular');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Luciole';
+  src: local('Luciole Bold');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ------------------------------------------------------------------ */
+/* Base                                                                 */
+/* ------------------------------------------------------------------ */
+
+@layer base {
+  html {
+    font-size: 15px;
+    color: var(--color-encre);
+    background: var(--color-bureau);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    font-family: var(--font-sans);
+    line-height: 1.5;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-bleu);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: #c9d3f0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Composants de l'interface                                            */
+/* ------------------------------------------------------------------ */
+
+@layer components {
+  .bandeau {
+    border-top: 4px solid var(--color-bleu);
+    background: var(--color-papier);
+    border-bottom: 1px solid var(--color-filet);
+  }
+  .nav-lien {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.9rem 0.2rem 0.75rem;
+    font-weight: 600;
+    color: var(--color-gris);
+    border-bottom: 3px solid transparent;
+  }
+  .nav-lien:hover {
+    color: var(--color-encre);
+  }
+  .nav-lien[aria-current='page'] {
+    color: var(--color-bleu);
+    border-bottom-color: var(--color-bleu);
+  }
+
+  .panneau {
+    background: var(--color-papier);
+    border: 1px solid var(--color-filet);
+    border-radius: 6px;
+  }
+
+  .etape-num {
+    display: inline-grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 999px;
+    border: 1.5px solid var(--color-bleu);
+    color: var(--color-bleu);
+    font-weight: 700;
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+    flex: none;
+  }
+
+  .bouton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 2.5rem;
+    padding: 0 1rem;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    font-weight: 600;
+    font-size: 0.95rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 120ms, border-color 120ms, color 120ms;
+  }
+  .bouton:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .bouton svg {
+    width: 1.05rem;
+    height: 1.05rem;
+    flex: none;
+  }
+  .bouton--principal {
+    background: var(--color-bleu);
+    color: #fff;
+  }
+  .bouton--principal:not(:disabled):hover {
+    background: var(--color-bleu-fonce);
+  }
+  .bouton--secondaire {
+    background: var(--color-papier);
+    color: var(--color-bleu);
+    border-color: var(--color-bleu);
+  }
+  .bouton--secondaire:not(:disabled):hover {
+    background: var(--color-bleu-voile);
+  }
+  .bouton--discret {
+    background: transparent;
+    color: var(--color-bleu);
+    padding: 0 0.5rem;
+  }
+  .bouton--discret:not(:disabled):hover {
+    background: var(--color-bleu-voile);
+  }
+  .bouton--danger {
+    background: var(--color-papier);
+    color: var(--color-erreur);
+    border-color: var(--color-filet);
+  }
+  .bouton--danger:not(:disabled):hover {
+    border-color: var(--color-erreur);
+    background: var(--color-erreur-fond);
+  }
+  .bouton--petit {
+    min-height: 2rem;
+    padding: 0 0.6rem;
+    font-size: 0.875rem;
+  }
+  .bouton--icone {
+    padding: 0;
+    width: 2rem;
+    min-height: 2rem;
+    color: var(--color-gris);
+  }
+  .bouton--icone:not(:disabled):hover {
+    color: var(--color-encre);
+    background: var(--color-bureau);
+  }
+
+  .champ__label {
+    display: block;
+    font-weight: 600;
+    font-size: 0.9rem;
+    margin-bottom: 0.3rem;
+  }
+  .champ__aide {
+    font-size: 0.82rem;
+    color: var(--color-gris);
+    margin-top: 0.3rem;
+  }
+  .saisie {
+    width: 100%;
+    background: var(--color-papier);
+    border: 1px solid var(--color-filet);
+    border-bottom: 2px solid var(--color-gris-clair);
+    border-radius: 4px 4px 0 0;
+    padding: 0.5rem 0.65rem;
+    font: inherit;
+    color: inherit;
+  }
+  .saisie:hover {
+    border-bottom-color: var(--color-gris);
+  }
+  .saisie:focus {
+    outline: none;
+    border-bottom-color: var(--color-bleu);
+    box-shadow: inset 0 -1px 0 var(--color-bleu);
+  }
+  textarea.saisie {
+    resize: vertical;
+    line-height: 1.5;
+  }
+  select.saisie {
+    appearance: none;
+    padding-right: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23565e72' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.55rem center;
+    background-size: 1rem;
+  }
+  .saisie--compacte {
+    padding: 0.3rem 0.5rem;
+    font-size: 0.92rem;
+  }
+
+  /* Champ éditable de l'éditeur de fiche : discret jusqu'au survol. */
+  .saisie-fiche {
+    width: 100%;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0.3rem 0.45rem;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    resize: none;
+    overflow: hidden;
+    line-height: 1.45;
+  }
+  .saisie-fiche:hover {
+    border-color: var(--color-filet);
+    background: #fbfbfc;
+  }
+  .saisie-fiche:focus {
+    outline: none;
+    border-color: var(--color-bleu);
+    background: var(--color-papier);
+  }
+  .saisie-fiche--signalee {
+    border-color: #e3b35c;
+    background: var(--color-attention-fond);
+  }
+
+  .segment {
+    display: inline-flex;
+    border: 1px solid var(--color-filet);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .segment label {
+    position: relative;
+  }
+  .segment input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+  }
+  .segment span {
+    display: block;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--color-gris);
+    cursor: pointer;
+    border-left: 1px solid var(--color-filet);
+  }
+  .segment label:first-child span {
+    border-left: 0;
+  }
+  .segment input:checked + span {
+    background: var(--color-bleu);
+    color: #fff;
+  }
+  .segment input:focus-visible + span {
+    outline: 2px solid var(--color-bleu);
+    outline-offset: -4px;
+  }
+
+  .onglets {
+    display: flex;
+    gap: 1.5rem;
+    border-bottom: 1px solid var(--color-filet);
+    overflow-x: auto;
+  }
+  .onglet {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.7rem 0.1rem 0.6rem;
+    font-weight: 600;
+    color: var(--color-gris);
+    border-bottom: 3px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+  }
+  .onglet:hover {
+    color: var(--color-encre);
+  }
+  .onglet[aria-selected='true'] {
+    color: var(--color-encre);
+    border-bottom-color: var(--accent, var(--color-bleu));
+  }
+
+  .pastille {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: var(--color-papier);
+    border: 1px solid var(--color-filet);
+    color: var(--color-gris);
+    white-space: nowrap;
+  }
+  .pastille--attention {
+    border-color: transparent;
+    background: var(--color-attention-fond);
+    color: var(--color-attention);
+  }
+  .pastille--ok {
+    border-color: transparent;
+    background: var(--color-ok-fond);
+    color: var(--color-ok);
+  }
+  .pastille--erreur {
+    border-color: transparent;
+    background: var(--color-erreur-fond);
+    color: var(--color-erreur);
+  }
+
+  .alerte {
+    display: flex;
+    gap: 0.6rem;
+    padding: 0.65rem 0.8rem;
+    border-left: 4px solid var(--color-bleu);
+    background: var(--color-bleu-voile);
+    font-size: 0.9rem;
+    border-radius: 0 4px 4px 0;
+  }
+  .alerte svg {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-top: 0.1rem;
+  }
+  .alerte--attention {
+    border-left-color: #c77d00;
+    background: var(--color-attention-fond);
+    color: #5c3700;
+  }
+  .alerte--erreur {
+    border-left-color: var(--color-erreur);
+    background: var(--color-erreur-fond);
+    color: #6b1510;
+  }
+  .alerte--ok {
+    border-left-color: var(--color-ok);
+    background: var(--color-ok-fond);
+    color: #1c4a36;
+  }
+
+  .bureau {
+    background-color: var(--color-bureau);
+    border-radius: 6px;
+  }
+
+  .tourne {
+    animation: tourne 0.9s linear infinite;
+  }
+  @keyframes tourne {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .voile {
+    position: fixed;
+    inset: 0;
+    background: rgba(28, 35, 64, 0.45);
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    z-index: 50;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Fiche A5 (aperçu et impression)                                      */
+/* ------------------------------------------------------------------ */
+
+.feuille {
+  --fiche-taille: 11.5pt;
+  position: relative;
+  width: 148mm;
+  height: 210mm;
+  padding: 9mm 10mm 8mm;
+  background: #fff;
+  color: #111;
+  font-family: var(--font-fiche);
+  font-size: var(--fiche-taille);
+  line-height: 1.38;
+  box-sizing: border-box;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+}
+.feuille--accessible {
+  --fiche-taille: 14pt;
+  line-height: 1.5;
+}
+.feuille__contenu {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2.8mm;
+}
+.feuille__entete {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 4mm;
+  font-size: 9.5pt;
+  padding-bottom: 1.8mm;
+  border-bottom: 0.3mm solid #111;
+}
+.feuille__identite {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.5mm;
+  flex: 1;
+}
+.feuille__identite .pointilles {
+  flex: 1;
+  border-bottom: 0.3mm dotted #555;
+  margin-right: 3mm;
+  min-width: 10mm;
+  height: 1em;
+}
+.feuille__identite .pointilles--court {
+  flex: 0 0 22mm;
+  margin-right: 0;
+}
+.feuille__repere {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.4mm;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.feuille__repere svg {
+  width: 3.2mm;
+  height: 3.2mm;
+}
+.feuille__titre {
+  font-size: 1.32em;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 0;
+}
+.feuille__objectif {
+  display: flex;
+  gap: 2mm;
+  align-items: flex-start;
+  margin: -1mm 0 0;
+  font-size: 0.92em;
+}
+.feuille__objectif svg {
+  width: 4.2mm;
+  height: 4.2mm;
+  flex: none;
+  margin-top: 0.3mm;
+}
+.feuille__rappel {
+  border: 0.35mm solid #111;
+  border-radius: 1.5mm;
+  padding: 2mm 3mm 2.2mm;
+}
+.feuille__rappel h2,
+.feuille__criteres h2 {
+  font-size: 0.82em;
+  font-weight: 700;
+  margin: 0 0 0.8mm;
+}
+.feuille__rappel p {
+  margin: 0;
+}
+.feuille__exemple {
+  display: flex;
+  gap: 2.5mm;
+  align-items: baseline;
+  padding: 1.6mm 3mm;
+  border: 0.3mm dashed #666;
+  border-radius: 1.5mm;
+}
+.feuille__etiquette {
+  font-size: 0.8em;
+  font-weight: 700;
+  flex: none;
+}
+.feuille__consigne {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1mm;
+  font-weight: 700;
+}
+.feuille__consigne li {
+  display: flex;
+  gap: 2.2mm;
+  align-items: center;
+}
+.feuille__consigne svg {
+  width: 6mm;
+  height: 6mm;
+  flex: none;
+}
+.feuille--accessible .feuille__consigne svg {
+  width: 8mm;
+  height: 8mm;
+}
+.feuille__consigne .picto-num {
+  font-variant-numeric: tabular-nums;
+  min-width: 3mm;
+}
+.feuille__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2mm;
+}
+.feuille__items > li {
+  display: grid;
+  grid-template-columns: 5.5mm 1fr;
+  align-items: baseline;
+}
+.feuille__items .num {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.feuille__coup {
+  display: block;
+  margin-top: 0.5mm;
+  font-size: 0.8em;
+  font-style: italic;
+  color: #333;
+}
+.feuille__reponse {
+  display: block;
+  margin-top: 0.6mm;
+  font-weight: 700;
+}
+.trou {
+  display: inline-block;
+  min-width: 26mm;
+  border-bottom: 0.3mm dotted #333;
+  height: 1em;
+  vertical-align: baseline;
+}
+.feuille--accessible .trou:not(.trou--rempli) {
+  min-width: 36mm;
+}
+.trou--rempli {
+  min-width: 0;
+  height: auto;
+  padding: 0 1mm;
+  border-bottom: 0.35mm solid #111;
+  font-weight: 700;
+}
+
+/* Réglure Seyès : interligne 8 mm, lignes fines tous les 2 mm. */
+.seyes {
+  height: calc(var(--lignes, 1) * 8mm);
+  margin-top: 1mm;
+  background-image: linear-gradient(to bottom, transparent calc(8mm - 0.25mm), #8c93a8 calc(8mm - 0.25mm)),
+    linear-gradient(to bottom, transparent calc(2mm - 0.15mm), #c6cbd8 calc(2mm - 0.15mm));
+  background-size: 100% 8mm, 100% 2mm;
+  border-top: 0.15mm solid #c6cbd8;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.feuille__production > p {
+  display: flex;
+  gap: 2.2mm;
+  align-items: center;
+  margin: 0;
+  font-weight: 700;
+}
+.feuille__production svg {
+  width: 6mm;
+  height: 6mm;
+  flex: none;
+}
+.feuille__criteres {
+  margin-top: auto;
+  border-top: 0.3mm solid #111;
+  padding-top: 1.8mm;
+  font-size: 0.88em;
+}
+.feuille__criteres ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.8mm;
+}
+.feuille__criteres li {
+  display: flex;
+  gap: 2mm;
+  align-items: baseline;
+}
+.case {
+  display: inline-block;
+  width: 3mm;
+  height: 3mm;
+  border: 0.3mm solid #111;
+  flex: none;
+  transform: translateY(0.3mm);
+}
+.feuille__note {
+  margin: 0;
+  font-size: 0.85em;
+  font-style: italic;
+}
+
+/* Marque de dépassement : visible à l'écran seulement. */
+.feuille__limite {
+  position: absolute;
+  left: -2mm;
+  right: -2mm;
+  top: 210mm;
+  border-top: 0.6mm dashed var(--color-erreur);
+}
+.feuille__limite span {
+  position: absolute;
+  right: 0;
+  top: 1mm;
+  font: 600 9pt var(--font-sans);
+  color: var(--color-erreur);
+  background: var(--color-bureau);
+  padding: 0 1.5mm;
+}
+
+/* Planche A4 paysage : deux exemplaires A5 côte à côte. */
+.planche-a4 {
+  display: flex;
+  width: 297mm;
+  height: 210mm;
+  overflow: hidden;
+}
+.planche-a4 .feuille + .feuille {
+  border-left: 0.25mm dashed #999;
+}
+
+.zone-impression {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+  .coque-app,
+  .pas-imprime {
+    display: none !important;
+  }
+  .zone-impression {
+    display: block !important;
+  }
+  .zone-impression .feuille,
+  .zone-impression .planche-a4 {
+    break-after: page;
+    page-break-after: always;
+  }
+  .zone-impression .planche-a4 .feuille {
+    break-after: auto;
+    page-break-after: auto;
+    overflow: hidden;
+  }
+  .zone-impression > :last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  .zone-impression--a5 .feuille {
+    height: auto;
+    min-height: 210mm;
+  }
+  .zone-impression--a5 .feuille__contenu {
+    min-height: auto;
+  }
+  .feuille__limite {
+    display: none;
+  }
+}

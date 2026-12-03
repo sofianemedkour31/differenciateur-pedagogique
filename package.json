@@ -1,0 +1,33 @@
+{
+  "name": "differenciateur-pedagogique",
+  "version": "4.0.0",
+  "private": true,
+  "description": "Fiches A5 différenciées (taxonomie de Bloom) générées avec Albert API",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node --import ./tests/register.mjs --test tests/*.test.mjs",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "^5.2.0",
+    "@fontsource/public-sans": "^5.2.0",
+    "lucide-react": "^0.468.0",
+    "next": "^15.5.29",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@tailwindcss/postcss": "^4.1.0",
+    "tailwindcss": "^4.1.0"
+  },
+  "engines": {
+    "node": ">=22.15"
+  },
+  "overrides": {
+    "postcss": "^8.5.34"
+  }
+}
