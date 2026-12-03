@@ -146,9 +146,9 @@ export default function Creer() {
   // ------------------------------------------------------------------
   // Démarche réflexive : analyse, rédaction, critique, révision, relecture
   // ------------------------------------------------------------------
-  const generer = async ({ seulement = null, reutiliserAnalyse = false } = {}) => {
+  const generer = async ({ seulement = null, reutiliserAnalyse = false, reprendreCritique = false } = {}) => {
     const actuel = projetRef.current;
-    const cibles = seulement ? [seulement] : PARCOURS.map((p) => p.id).filter((id) => actuel.parcours[id].actif);
+    const cibles = seulement ? [seulement] : PARCOURS.map((p) => p.id).filter((id) => actuel.parcours[id].actif && (!reprendreCritique || actuel.fiches[id]));
     if (!cibles.length || enCours) return;
     setEnCours(true);
     setEtapes({});
@@ -157,9 +157,10 @@ export default function Creer() {
       const r = await lancerDemarche({
         projet: actuel,
         cibles,
-        mode: actuel.mode,
-        reutiliserAnalyse: Boolean(seulement || reutiliserAnalyse) && Boolean(actuel.analyse),
-        forcer: Boolean(seulement || reutiliserAnalyse),
+        mode: reprendreCritique ? 'approfondie' : actuel.mode,
+        reutiliserAnalyse: Boolean(seulement || reutiliserAnalyse || reprendreCritique) && Boolean(actuel.analyse),
+        reutiliserFiches: reprendreCritique,
+        forcer: Boolean(seulement || reutiliserAnalyse || reprendreCritique),
         onEtape: (id, e) => setEtapes((x) => ({ ...x, [id]: e })),
       });
       const reussis = Object.keys(r.fiches);
@@ -178,10 +179,14 @@ export default function Creer() {
         signalements: [...p.signalements.filter((s) => !reussis.includes(s.parcours)), ...r.signalements],
       }));
       setRelecture({ statut: 'ok', ...r.relecture });
-      if (!seulement) setOnglet(reussis[0]);
+      if (reprendreCritique) setOnglet('analyse');
+      else if (!seulement) setOnglet(reussis[0]);
+      const incomplet = r.journal.some((e) => e.statut === 'erreur');
       notifier(
-        r.depuisCache ? 'Fiches reprises d’une démarche identique déjà menée.' : 'Fiches prêtes : relisez les points à vérifier avant d’imprimer.',
-        'ok'
+        incomplet ? 'Fiches disponibles, mais certains contrôles n’ont pas abouti. Consultez « Analyse et démarche ».'
+          : r.depuisCache ? 'Fiches reprises d’une démarche identique déjà menée.'
+          : reprendreCritique ? 'Critique terminée. Consultez les résultats et les éventuelles révisions.' : 'Fiches prêtes : relisez les points à vérifier avant d’imprimer.',
+        incomplet ? 'attention' : 'ok'
       );
     } catch (e) {
       setRelecture({ statut: 'erreur', message: e.message });
@@ -347,8 +352,8 @@ export default function Creer() {
                 >
                   Analyse et démarche
                   {projet.critique && (
-                    <span className={`pastille ${projet.critique.parcours.some((p) => p.verdict === 'a_reviser' && !projet.critique.revises?.includes(p.parcours)) ? 'pastille--attention' : 'pastille--ok'}`}>
-                      critique faite
+                    <span className={`pastille ${projet.critique.parcours.some((p) => p.verdict === 'a_reviser' && !projet.critique.revises?.includes(p.parcours)) || (projet.critique.parcours.length > 1 && projet.critique.verification_progression === false) ? 'pastille--attention' : 'pastille--ok'}`}>
+                      {projet.critique.parcours.some((p) => p.statut === 'erreur') || (projet.critique.parcours.length > 1 && projet.critique.verification_progression === false) ? 'critique incomplète' : 'critique faite'}
                     </span>
                   )}
                 </button>
@@ -372,6 +377,7 @@ export default function Creer() {
                   majProjet={majProjet}
                   enCours={enCours}
                   onRediger={() => generer({ reutiliserAnalyse: true })}
+                  onCritiquer={() => generer({ reprendreCritique: true })}
                 />
               ) : ongletActif === 'verification' ? (
                 <PanneauVerification

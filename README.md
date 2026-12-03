@@ -1,4 +1,4 @@
-# Différenciateur pédagogique v4.2.1
+# Différenciateur pédagogique v4.3
 
 Fiches d’exercices différenciées au format A5, générées avec **Albert API** (l’IA de l’État) à partir d’un exercice d’étude de la langue.
 
@@ -26,7 +26,7 @@ Les fichiers du lecteur PDF (worker, polices et décodeurs) sont préparés auto
 |---|---|---|
 | 1. Analyse didactique | `gpt-oss-120b`, raisonnement modéré | Objectif commun, règle, exceptions retenues pour le niveau, erreurs prévisibles, 6 à 8 exemples dont la réponse est vérifiée, plan de chaque parcours. |
 | 2. Rédaction | `gemma-4-31b-it`, mode réflexion | Un appel par parcours, en parallèle. Chaque fiche part de l’analyse, reprend l’objectif mot pour mot et puise dans les exemples vérifiés. Un brouillon de réflexion précède la fiche, puis il est retiré. |
-| 3. Critique croisée | `gpt-oss-120b`, raisonnement élevé | Un autre modèle que le rédacteur refait chaque item et applique une grille : justesse, objectif, Bloom réel de chaque item, étayage, FALC, progression entre parcours, consignes, langue, longueur. Chaque problème est classé bloquant, important ou mineur. |
+| 3. Critique croisée | `gpt-oss-120b`, raisonnement élevé obligatoire | Un examen complet par parcours, puis une comparaison globale dans des appels séparés. Le critique refait chaque item et applique la grille : justesse, objectif, Bloom réel, étayage, FALC, progression, consignes, langue et longueur. Chaque problème est classé bloquant, important ou mineur. |
 | 4. Révision | `gemma-4-31b-it`, mode réflexion | Les fiches qui ont un problème bloquant ou important sont corrigées par leur rédacteur, avec un compte rendu de chaque correction. |
 | 5. Relecture finale | `gpt-oss-120b` et `ministral-3-8b` | L’un vérifie les réponses, les ambiguïtés et les consignes ; l’autre l’orthographe et la grammaire. Les points relevés vous sont proposés, rien n’est modifié sans vous. |
 
@@ -34,14 +34,18 @@ L’onglet « Analyse et démarche » montre chaque étape, la critique et les c
 
 Deux modes au choix sous le bouton de génération :
 
-- **Approfondie** : les cinq étapes, environ 3 à 5 minutes et 7 à 10 appels à Albert pour trois parcours.
+- **Approfondie** : les cinq étapes, plusieurs minutes et 10 à 13 appels à Albert pour trois parcours (hors réparations éventuelles).
 - **Rapide** : analyse, rédaction et relecture, environ 1 à 2 minutes.
 
 Ces durées sont des estimations, à mesurer sur votre instance. Une démarche identique déjà menée est reprise du navigateur sans nouvel appel.
 
 L’analyse attend jusqu’à 180 secondes la réponse du modèle principal. En cas de délai, d’indisponibilité ou de réponse inexploitable, elle tente une reprise avec le modèle de rédaction (ou `ALBERT_MODEL_ANALYSE_SECOURS`), avec le même schéma de validation. Les essais et réparations partagent un budget total de 270 secondes, inférieur aux 300 secondes de la fonction Vercel. Le journal indique quand le secours a été utilisé. Une clé absente/refusée ou un quota atteint arrête la démarche, sans nouvelle tentative.
 
-Si l’instance Albert refuse les paramètres de raisonnement, l’application relance la requête sans eux et le retient. La réflexion reste alors assurée par le champ de brouillon que chaque réponse doit remplir avant la fiche. `ALBERT_REFLEXION=off` coupe le raisonnement partout.
+La critique conserve un budget de 14 000 tokens par appel, avec un délai de 260 secondes et un budget total de 280 secondes incluant les réparations. Les examens individuels sont enchaînés pour limiter la pression sur le service, puis tous les parcours sont comparés ensemble. Un examen incomplet n’est pas considéré comme conforme. Une erreur laisse visibles les résultats obtenus et signale les contrôles non vérifiés.
+
+Dans « Analyse et démarche », « Relancer la critique et la révision » reprend les fiches existantes, y compris vos modifications, sans nouvel appel d’analyse ni de rédaction. Les corrections suggérées peuvent ensuite entraîner une révision automatique des parcours concernés.
+
+Pour la critique, le niveau de réflexion élevé est maintenu pendant les replis de format et la réparation JSON. Un refus des paramètres est signalé, sans passage automatique à une réflexion moindre ni à un autre modèle. Le critique doit être configuré avec un modèle différent du rédacteur. `ALBERT_REFLEXION=off` empêche donc la critique de s’exécuter. Les autres étapes conservent leur mécanisme de repli des paramètres non pris en charge.
 
 ## Où sont les données ?
 

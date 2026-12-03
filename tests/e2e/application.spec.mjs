@@ -100,7 +100,7 @@ test('démarche approfondie : cinq étapes, cache, analyse modifiée et OCR via 
   expect((await (await relecture).json()).sources).toMatchObject({ verification: true, orthographe: true });
   await expect(page.getByRole('tab', { name: 'Soutien', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Défi', exact: true })).toBeVisible();
-  expect(appels).toEqual(['/api/analyser', '/api/generer', '/api/generer', '/api/critiquer', '/api/reviser', '/api/relire']);
+  expect(appels).toEqual(['/api/analyser', '/api/generer', '/api/generer', '/api/critiquer', '/api/critiquer', '/api/critiquer', '/api/reviser', '/api/relire']);
   await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
   await expect(page.getByText('Révisée automatiquement', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Objectif commun')).toHaveValue(/écrire au pluriel/);
@@ -129,6 +129,41 @@ test('démarche approfondie : cinq étapes, cache, analyse modifiée et OCR via 
   await page.locator('input[accept="image/*"]').setInputFiles({ name: 'exercice.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH0sAAAAASUVORK5CYII=', 'base64') });
   await ocr;
   await expect(page.getByLabel('Collez l’exercice tel que vous le donnez à la classe')).toHaveValue('Complète : les chats …… dans le jardin.');
+});
+
+test('la critique partielle est signalée et se relance sans refaire les fiches ni l’analyse', async ({ page }) => {
+  await connexion(page);
+  await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+  await page.getByLabel('Ma clé Albert (facultatif)').fill('cle-personnelle-de-test');
+  await page.getByRole('button', { name: 'Enregistrer les réglages' }).click();
+  let panne = true;
+  await page.route('**/api/critiquer', (route) => {
+    const body = route.request().postDataJSON();
+    if (panne && body.portee === 'parcours' && body.reglages[0].type === 'defi') {
+      return route.fulfill({ status: 504, contentType: 'application/json', body: JSON.stringify({ erreur: 'Critique trop lente pour le test.', code: 'ALBERT_TIMEOUT' }) });
+    }
+    return route.continue();
+  });
+  const appels = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/')) appels.push(new URL(r.url()).pathname); });
+  await page.getByRole('button', { name: 'Générer les fiches', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Générer les fiches', exact: true })).toBeEnabled();
+  await page.getByRole('tab', { name: 'Soutien', exact: true }).click();
+  await page.getByLabel('Titre', { exact: true }).fill('Fiche personnalisée à conserver');
+  await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
+  await expect(page.getByText('Non vérifié', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Examen non abouti : Critique trop lente/)).toBeVisible();
+  panne = false;
+  appels.length = 0;
+  await page.getByRole('button', { name: 'Relancer la critique et la révision' }).click();
+  await expect(page.getByRole('button', { name: 'Relancer la critique et la révision' })).toBeEnabled();
+  expect(appels).not.toContain('/api/analyser');
+  expect(appels).not.toContain('/api/generer');
+  expect(appels.filter((u) => u === '/api/critiquer')).toHaveLength(3);
+  await expect(page.getByText('Non vérifié', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Révisée automatiquement', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Soutien', exact: true }).click();
+  await expect(page.getByLabel('Titre', { exact: true })).toHaveValue('Fiche personnalisée à conserver');
 });
 
 test('démarche rapide : analyse, rédaction et relecture, sans conserver une ancienne critique', async ({ page }) => {

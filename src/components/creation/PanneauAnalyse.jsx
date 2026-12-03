@@ -76,7 +76,7 @@ function Demarche({ journal }) {
   );
 }
 
-export default function PanneauAnalyse({ projet, majProjet, enCours, onRediger }) {
+export default function PanneauAnalyse({ projet, majProjet, enCours, onRediger, onCritiquer }) {
   const a = projet.analyse;
   const c = projet.critique;
   const maj = (champ, valeur) => majProjet((p) => ({ ...p, analyse: { ...p.analyse, [champ]: valeur } }));
@@ -86,16 +86,17 @@ export default function PanneauAnalyse({ projet, majProjet, enCours, onRediger }
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-5">
-      <Bloc titre="Démarche suivie" aide="Chaque étape relit le travail de la précédente avant que les fiches ne vous soient proposées.">
+      <Bloc titre="Démarche suivie" aide="Chaque étape relit le travail de la précédente avant que les fiches ne vous soient proposées."
+        action={<Bouton taille="petit" chargement={enCours} onClick={onCritiquer}>Relancer la critique et la révision</Bouton>}>
         <Demarche journal={projet.journal} />
       </Bloc>
 
       {c && (
-        <Bloc titre="Critique croisée" aide="Un second modèle, qui n’a pas rédigé les fiches, a refait chaque item et appliqué la grille d’examen.">
+        <Bloc titre="Critique croisée" aide="Un modèle distinct du rédacteur examine chaque parcours, puis compare leur progression. Les examens non aboutis sont indiqués.">
           <p>{c.synthese}</p>
           <p className="mt-2 text-[0.9rem]">
-            <span className={`pastille ${c.progression.coherente ? 'pastille--ok' : 'pastille--attention'}`}>
-              {c.progression.coherente ? 'Progression cohérente' : 'Progression à revoir'}
+            <span className={`pastille ${c.parcours.length === 1 ? '' : c.verification_progression === false ? 'pastille--attention' : c.progression.coherente ? 'pastille--ok' : 'pastille--attention'}`}>
+              {c.parcours.length === 1 ? 'Comparaison non applicable' : c.verification_progression === false ? 'Progression non vérifiée' : c.progression.coherente ? 'Progression cohérente' : 'Progression à revoir'}
             </span>{' '}
             <span className="text-gris">{c.progression.commentaire}</span>
           </p>
@@ -104,7 +105,8 @@ export default function PanneauAnalyse({ projet, majProjet, enCours, onRediger }
               const p = PARCOURS.find((x) => x.id === examen.parcours);
               const revise = c.revises?.includes(examen.parcours);
               const statut =
-                examen.verdict === 'conforme'
+                examen.statut === 'erreur' ? { texte: 'Non vérifié', classe: 'pastille--attention' }
+                  : examen.verdict === 'conforme'
                   ? { texte: 'Conforme', classe: 'pastille--ok' }
                   : revise
                     ? { texte: 'Révisée automatiquement', classe: 'pastille--ok' }
@@ -119,7 +121,9 @@ export default function PanneauAnalyse({ projet, majProjet, enCours, onRediger }
                       Bloom estimé par item : {examen.items.map((i) => i.bloom_reel).join(', ') || 'non renseigné'}
                     </span>
                   </div>
-                  {examen.problemes.length === 0 ? (
+                  {examen.erreur && <p className="px-3 py-2 text-[0.9rem] text-attention">Examen non abouti : {examen.erreur}</p>}
+                  {examen.synthese && <p className="px-3 py-2 text-[0.9rem] text-gris">{examen.synthese}</p>}
+                  {examen.statut === 'erreur' && !examen.problemes.length ? null : examen.problemes.length === 0 ? (
                     <p className="px-3 py-2 text-[0.9rem] text-gris">Aucun problème relevé.</p>
                   ) : (
                     <ul className="divide-y divide-filet-clair">

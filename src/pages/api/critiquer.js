@@ -1,9 +1,10 @@
 // POST /api/critiquer : étape 3, critique croisée de toutes les fiches par un autre modèle
 // que le rédacteur, selon une grille (justesse, objectif, Bloom, étayage, FALC, progression…).
 import { cleAlbert, refuserAcces, refuserMethode, erreurValidation, repondreErreur } from '@/lib/api';
-import { chatJSON, MODELES } from '@/lib/albert';
+import { AlbertError, chatJSON, MODELES } from '@/lib/albert';
+import { validerCritique } from '@/lib/critique';
 import { CritiquerEntree, CritiqueSchema, CRITIQUE_JSON_SCHEMA } from '@/lib/schemas';
-import { systemeCritique, utilisateurCritique } from '@/lib/prompts';
+import { systemeCritique, utilisateurCritique, utilisateurComparaison } from '@/lib/prompts';
 
 export const config = { maxDuration: 300, api: { bodyParser: { sizeLimit: '1mb' } } };
 
@@ -15,44 +16,30 @@ export default async function handler(req, res) {
   const donnees = entree.data;
   const presents = donnees.reglages.filter((r) => donnees.fiches[r.type]).map((r) => r.type);
   if (!presents.length) return res.status(400).json({ erreur: 'Aucune fiche à examiner.' });
+  if (donnees.portee === 'parcours' && presents.length !== 1) return res.status(400).json({ erreur: 'Un seul parcours est attendu pour cet examen.' });
 
   const debut = Date.now();
   try {
+    if (MODELES.raisonnement === MODELES.generation) {
+      throw new AlbertError('Le critique doit utiliser un modèle différent du rédacteur. Vérifiez les modèles configurés.', { code: 'CRITIQUE_MODEL_REQUIRED' });
+    }
     const r = await chatJSON({
       modele: MODELES.raisonnement,
       systeme: systemeCritique(donnees.niveau),
-      utilisateur: utilisateurCritique(donnees),
+      utilisateur: donnees.portee === 'comparaison' ? utilisateurComparaison(donnees) : utilisateurCritique(donnees),
       schema: CritiqueSchema,
       jsonSchema: CRITIQUE_JSON_SCHEMA,
-      nom: 'critique_pedagogique',
+      nom: donnees.portee === 'comparaison' ? 'comparaison_pedagogique' : 'critique_pedagogique',
       temperature: 0.2,
       maxTokens: 14000,
-      timeoutMs: 180000,
-      budgetMs: 270000,
+      timeoutMs: 260000,
+      budgetMs: 280000,
       effort: 'high',
+      reflexionObligatoire: true,
       cle: cleAlbert(req),
     });
-    const { raisonnement, ...critique } = r.donnees;
-    // On ne garde que les parcours effectivement examinés, et le verdict suit la gravité.
-    critique.parcours = critique.parcours
-      .filter((p) => presents.includes(p.parcours))
-      .map((p) => {
-        const problemes = [...p.problemes];
-        // Une réponse jugée fausse dans la grille devient un problème bloquant, même si le modèle l'a oublié.
-        for (const it of p.items.filter((i) => !i.reponse_juste)) {
-          const dejaListe = problemes.some((x) => x.categorie === 'reponse' && new RegExp(`\\b${it.numero}\\b`).test(x.localisation));
-          if (!dejaListe) {
-            problemes.push({
-              gravite: 'bloquant',
-              categorie: 'reponse',
-              localisation: `item ${it.numero}`,
-              constat: it.commentaire || 'Réponse attendue jugée fausse ou incomplète.',
-              correction: '',
-            });
-          }
-        }
-        return { ...p, problemes, verdict: problemes.some((x) => x.gravite !== 'mineur') ? 'a_reviser' : 'conforme' };
-      });
+    const { raisonnement, ...examen } = r.donnees;
+    const critique = validerCritique(examen, donnees);
     res.status(200).json({
       critique,
       meta: { modele: r.modele, reflexion: r.reflexion, brouillon: raisonnement.length, duree: Date.now() - debut },

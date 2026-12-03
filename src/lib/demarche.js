@@ -5,6 +5,7 @@ import { appelerApi } from './client';
 import { cleCache, ecrireCache, lireCache } from './cache';
 import { PARCOURS } from './pedagogie';
 import { analyserCle, champsDeFiche, preparerFiche, uid } from './projet';
+import { examinerFiches } from './examen';
 
 export const ETAPES = [
   { id: 'analyse', nom: 'Analyse didactique', aide: 'Objectif commun, règle, exceptions, erreurs prévisibles, exemples vérifiés.' },
@@ -15,7 +16,7 @@ export const ETAPES = [
 ];
 
 export const MODES = {
-  approfondie: { nom: 'Approfondie', aide: 'Les 5 étapes. Comptez 3 à 5 minutes.', etapes: ETAPES.map((e) => e.id) },
+  approfondie: { nom: 'Approfondie', aide: 'Les 5 étapes, avec examen de chaque parcours. Plusieurs minutes selon Albert.', etapes: ETAPES.map((e) => e.id) },
   rapide: { nom: 'Rapide', aide: 'Sans critique ni révision. Comptez 1 à 2 minutes.', etapes: ['analyse', 'redaction', 'relecture'] },
 };
 
@@ -93,7 +94,7 @@ export async function relireFiches(fiches, ids, { niveau, notion }) {
  * Lance la démarche pour les parcours « cibles ».
  * onEtape(id, { statut: 'en_cours' | 'ok' | 'erreur' | 'saute', detail, duree })
  */
-export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reutiliserAnalyse = false, forcer = false, onEtape }) {
+export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reutiliserAnalyse = false, reutiliserFiches = false, forcer = false, onEtape }) {
   const etapes = MODES[mode]?.etapes ?? MODES.approfondie.etapes;
   const contexte = contexteDe(projet);
   const reglages = reglagesActifs(projet);
@@ -109,7 +110,7 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
   };
 
   // Démarche complète déjà faite avec exactement les mêmes réglages : on la reprend.
-  const complete = !reutiliserAnalyse && cibles.length === reglages.length;
+  const complete = !reutiliserAnalyse && !reutiliserFiches && cibles.length === reglages.length;
   const cle = complete ? await cleCache({ ...contexte, reglages, mode }) : null;
   if (cle && !forcer) {
     const cache = lireCache(cle);
@@ -120,9 +121,11 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
   }
 
   // 1. Analyse didactique -------------------------------------------------
-  let analyse = reutiliserAnalyse ? nettoyerAnalyse(projet.analyse) : null;
+  let analyse = reutiliserAnalyse || reutiliserFiches ? nettoyerAnalyse(projet.analyse) : null;
   if (analyse) {
     signaler('analyse', 'ok', 'Analyse existante réutilisée.');
+  } else if (reutiliserFiches) {
+    signaler('analyse', 'saute', 'Fiches existantes reprises pour la critique.');
   } else {
     const t = chrono();
     signaler('analyse', 'en_cours', 'Cette étape peut prendre plusieurs minutes selon la disponibilité d’Albert.');
@@ -151,22 +154,26 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
   const brutes = {};
   const erreurs = {};
   const metas = {};
-  await Promise.all(
-    cibles.map(async (id) => {
-      const r = reglages.find((x) => x.type === id);
-      try {
-        const data = await appelerApi('/api/generer', {
-          method: 'POST',
-          body: { ...contexte, parcours: r, analyse },
-          timeoutMs: 300000,
-        });
-        brutes[id] = data.fiche;
-        metas[id] = { ...data.meta, reglage: r };
-      } catch (e) {
-        erreurs[id] = e.message;
-      }
-    })
-  );
+  if (reutiliserFiches) {
+    cibles.forEach((id) => { if (projet.fiches[id]) { brutes[id] = ficheBrute(projet.fiches[id]); metas[id] = projet.meta?.[id] ?? {}; } });
+  } else {
+    await Promise.all(
+      cibles.map(async (id) => {
+        const r = reglages.find((x) => x.type === id);
+        try {
+          const data = await appelerApi('/api/generer', {
+            method: 'POST',
+            body: { ...contexte, parcours: r, analyse },
+            timeoutMs: 300000,
+          });
+          brutes[id] = data.fiche;
+          metas[id] = { ...data.meta, reglage: r };
+        } catch (e) {
+          erreurs[id] = e.message;
+        }
+      })
+    );
+  }
   const reussis = cibles.filter((id) => brutes[id]);
   const detailRedaction = [
     reussis.length ? `${reussis.map(nomParcours).join(', ')} : rédigé${reussis.length > 1 ? 's' : ''}.` : '',
@@ -174,11 +181,12 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
   ]
     .filter(Boolean)
     .join(' ');
-  signaler('redaction', reussis.length ? 'ok' : 'erreur', detailRedaction, t2());
+  signaler('redaction', reutiliserFiches ? 'saute' : reussis.length ? 'ok' : 'erreur', reutiliserFiches ? 'Fiches existantes conservées, aucune nouvelle rédaction.' : detailRedaction, t2());
   if (!reussis.length) return { analyse, fiches: {}, erreurs, journal };
 
   // 3. Critique croisée ----------------------------------------------------
   let critique = null;
+  let arretCritique = '';
   const comptesRendus = {};
   if (etapes.includes('critique')) {
     const t3 = chrono();
@@ -188,19 +196,16 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
       aExaminer[type] = brutes[type] ?? ficheBrute(projet.fiches[type]) ?? null;
     });
     try {
-      critique = (
-        await appelerApi('/api/critiquer', {
-          method: 'POST',
-          body: { ...contexte, analyse, reglages: reglages.filter((r) => aExaminer[r.type]), fiches: aExaminer },
-          timeoutMs: 300000,
-        })
-      ).critique;
+      const examen = await examinerFiches({ contexte, analyse, reglages: reglages.filter((r) => aExaminer[r.type]), fiches: aExaminer,
+        onProgression: (detail) => signaler('critique', 'en_cours', detail) });
+      critique = examen.critique;
+      arretCritique = examen.arret;
       const problemes = critique.parcours.flatMap((p) => p.problemes);
       const graves = problemes.filter((p) => p.gravite !== 'mineur').length;
       signaler(
         'critique',
-        'ok',
-        problemes.length
+        examen.avertissements.length ? 'erreur' : 'ok',
+        examen.avertissements.length ? examen.avertissements.join(' ') : problemes.length
           ? `${pluriel(problemes.length, 'problème')} relevé${problemes.length > 1 ? 's' : ''}, dont ${graves} à corriger.`
           : 'Aucun problème relevé.',
         t3()
@@ -214,8 +219,8 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
 
   // 4. Révision ------------------------------------------------------------
   const revises = [];
-  if (etapes.includes('revision') && critique) {
-    const aReviser = critique.parcours.filter((p) => reussis.includes(p.parcours) && p.verdict === 'a_reviser');
+  if (etapes.includes('revision') && critique && !arretCritique) {
+    const aReviser = critique.parcours.filter((p) => p.statut !== 'erreur' && reussis.includes(p.parcours) && p.verdict === 'a_reviser');
     if (!aReviser.length) {
       signaler('revision', 'saute', 'Aucune fiche à réviser.');
     } else {
@@ -257,7 +262,7 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
       );
     }
   } else if (etapes.includes('revision')) {
-    signaler('revision', 'saute', 'Pas de critique disponible.');
+    signaler('revision', 'saute', arretCritique ? 'Révision non lancée après l’erreur Albert.' : 'Pas de critique disponible.');
   } else {
     signaler('revision', 'saute', 'Étape non prévue en démarche rapide.');
   }
@@ -280,17 +285,22 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
   let relecture = { signalements: [], avertissements: [], sources: {} };
   const t5 = chrono();
   signaler('relecture', 'en_cours');
-  try {
-    relecture = await relireFiches(fiches, reussis, contexte);
-    const n = relecture.signalements.length;
-    signaler(
-      'relecture',
-      relecture.avertissements.length ? 'erreur' : 'ok',
-      [n ? `${pluriel(n, 'point')} à vérifier.` : 'Aucun point à vérifier.', ...relecture.avertissements].join(' '),
-      t5()
-    );
-  } catch (e) {
-    signaler('relecture', 'erreur', e.message, t5());
+  if (arretCritique) {
+    relecture.avertissements.push(arretCritique);
+    signaler('relecture', 'saute', 'Relecture non lancée après l’erreur Albert.');
+  } else {
+    try {
+      relecture = await relireFiches(fiches, reussis, contexte);
+      const n = relecture.signalements.length;
+      signaler(
+        'relecture',
+        relecture.avertissements.length ? 'erreur' : 'ok',
+        [n ? `${pluriel(n, 'point')} à vérifier.` : 'Aucun point à vérifier.', ...relecture.avertissements].join(' '),
+        t5()
+      );
+    } catch (e) {
+      signaler('relecture', 'erreur', e.message, t5());
+    }
   }
 
   const resultat = {

@@ -186,11 +186,14 @@ function responseFormat(format, nom, jsonSchema) {
   return undefined;
 }
 
-async function appelStructure({ modele, messages, temperature, maxTokens, nom, jsonSchema, timeoutMs, cle, effort, echeance }) {
+async function appelStructure({ modele, messages, temperature, maxTokens, nom, jsonSchema, timeoutMs, cle, effort, echeance, reflexionObligatoire }) {
   const depart = formatRetenu.get(modele) ?? 'json_schema';
   const reflexionPossible = Boolean(effort) && Object.keys(parametresReflexion(modele, effort)).length > 0;
+  if (reflexionObligatoire && !reflexionPossible) {
+    throw new AlbertError('La réflexion élevée est requise pour la critique. Vérifiez le modèle de raisonnement et ALBERT_REFLEXION.', { code: 'ALBERT_REASONING_REQUIRED' });
+  }
   // Le raisonnement passe avant le format strict : la réponse est de toute façon validée ensuite.
-  const variantes = reflexionPossible && !reflexionRefusee.has(modele) ? [true, false] : [false];
+  const variantes = reflexionObligatoire ? [true] : reflexionPossible && !reflexionRefusee.has(modele) ? [true, false] : [false];
   let derniere;
   for (const avecReflexion of variantes) {
     for (const format of FORMATS.slice(FORMATS.indexOf(depart))) {
@@ -218,6 +221,9 @@ async function appelStructure({ modele, messages, temperature, maxTokens, nom, j
       }
     }
   }
+  if (reflexionObligatoire && [400, 422].includes(derniere?.status)) {
+    throw new AlbertError('Albert refuse les paramètres de réflexion requis. La critique n’a pas été effectuée avec un niveau inférieur.', { code: 'ALBERT_REASONING_REQUIRED' });
+  }
   throw derniere;
 }
 
@@ -238,6 +244,7 @@ export async function chatJSON({
   timeoutMs = 55000,
   budgetMs = timeoutMs * 2,
   effort = null,
+  reflexionObligatoire = false,
   cle,
 }) {
   const debut = Date.now();
@@ -246,7 +253,7 @@ export async function chatJSON({
     { role: 'system', content: systeme },
     { role: 'user', content: utilisateur },
   ];
-  const premier = await appelStructure({ modele, messages, temperature, maxTokens, nom, jsonSchema, timeoutMs, cle, effort, echeance });
+  const premier = await appelStructure({ modele, messages, temperature, maxTokens, nom, jsonSchema, timeoutMs, cle, effort, echeance, reflexionObligatoire });
   let verdict = valider(premier.contenu, schema);
   const meta = { format: premier.format, reflexion: premier.reflexionActive, modele: premier.modele };
   if (verdict.ok) return { donnees: verdict.donnees, reparation: false, ...meta };
@@ -275,7 +282,8 @@ export async function chatJSON({
     jsonSchema,
     timeoutMs: Math.min(timeoutMs, reste - 5000),
     cle,
-    effort: null,
+    effort: reflexionObligatoire ? effort : null,
+    reflexionObligatoire,
     echeance,
   });
   verdict = valider(second.contenu, schema);

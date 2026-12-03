@@ -107,7 +107,8 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
   const incoherences = incoherencesReglages(projet.parcours);
   const aucunActif = !PARCOURS.some((p) => projet.parcours[p.id].actif);
   const sourceTropCourte = projet.source.trim().length < 10;
-  const etapesPrevues = ETAPES.filter((e) => MODES[projet.mode ?? 'approfondie'].etapes.includes(e.id));
+  const modeDemarche = etapes.redaction?.statut === 'saute' ? 'approfondie' : projet.mode ?? 'approfondie';
+  const etapesPrevues = ETAPES.filter((e) => MODES[modeDemarche].etapes.includes(e.id));
   const indexCourant = etapesPrevues.findIndex((e) => etapes[e.id]?.statut === 'en_cours');
   const etapeCourante = indexCourant >= 0 ? { ...etapesPrevues[indexCourant], numero: indexCourant + 1 } : null;
 

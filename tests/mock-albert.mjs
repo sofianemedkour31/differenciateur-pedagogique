@@ -19,10 +19,15 @@ createServer(async (req, res) => {
   }
   let objet;
   if (nom === 'analyse_didactique') objet = ANALYSE_DEMO;
-  else if (nom === 'critique_pedagogique') {
+  else if (nom === 'critique_pedagogique' || nom === 'comparaison_pedagogique') {
     objet = structuredClone(CRITIQUE_DEMO);
+    const noms = { SOUTIEN: 'soutien', 'DÉFI': 'defi', ACCESSIBLE: 'accessible' };
+    const presents = [...prompt.matchAll(/=== PARCOURS (SOUTIEN|DÉFI|ACCESSIBLE)/g)].map((m) => noms[m[1]]);
+    objet.parcours = objet.parcours.filter((p) => presents.includes(p.parcours));
     // La route doit créer un problème bloquant puis réviser ce parcours.
-    objet.parcours.find((p) => p.parcours === 'defi').items[0].reponse_juste = false;
+    const defi = objet.parcours.find((p) => p.parcours === 'defi');
+    if (defi && nom === 'critique_pedagogique') defi.items[0].reponse_juste = false;
+    if (nom === 'comparaison_pedagogique') objet.parcours.forEach((p) => { p.items = []; p.problemes = []; });
   } else if (nom === 'relecture') objet = { signalements: [] };
   else {
     const parcours = /PARCOURS (?:À RÉDIGER : )?DÉFI/.test(prompt) ? 'defi'

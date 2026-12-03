@@ -1,7 +1,7 @@
 // Prompts envoyés à Albert, étape par étape. Modifier ici pour ajuster la démarche pédagogique.
 import { ACTION_IDS, ACTIONS, bloomParId, etayageParId, parcoursParId } from './pedagogie';
 
-export const VERSION_PROMPTS = 'v4.2.1';
+export const VERSION_PROMPTS = 'v4.3';
 
 const decrireReglage = (r) => {
   const b = bloomParId(r.bloom);
@@ -154,7 +154,7 @@ export function systemeCritique(niveau) {
   return `Tu es inspecteur de l'Éducation nationale, spécialiste de l'étude de la langue et de la différenciation. Tu n'as pas rédigé ces fiches pour une classe de ${niveau}. Ton rôle est de trouver ce qui ne va pas avant qu'elles n'arrivent devant les élèves. Tu es exigeant et précis, sans inventer de problème. Tu réponds uniquement avec l'objet JSON demandé.`;
 }
 
-export function utilisateurCritique({ fiches, reglages, analyse, ...contexte }) {
+export function utilisateurCritique({ fiches, reglages, analyse, portee, ...contexte }) {
   const textes = reglages
     .filter((r) => fiches[r.type])
     .map((r) => `=== PARCOURS ${parcoursParId(r.type).nom.toUpperCase()} (« ${r.type} ») : ${decrireReglage(r)} ===\n${ficheEnTexte(fiches[r.type])}`)
@@ -165,6 +165,8 @@ ${bloc('ANALYSE DIDACTIQUE DE RÉFÉRENCE', analyseEnTexte(analyse))}
 
 FICHES À EXAMINER
 ${textes}
+
+${portee === 'parcours' ? 'PÉRIMÈTRE : examine intégralement ce seul parcours, chaque item et chaque critère ci-dessous. La comparaison entre parcours fera l’objet d’un appel distinct. Dans « progression », indique seulement que cette comparaison reste à effectuer.' : ''}
 
 GRILLE D'EXAMEN
 1. Justesse : refais toi-même chaque item et compare avec la réponse attendue. « reponse_juste » vaut false si la réponse est fausse, incomplète, ou si une autre réponse est possible sans être mentionnée.
@@ -184,6 +186,20 @@ GRAVITÉ
 « verdict » vaut « a_reviser » dès qu'il y a un problème bloquant ou important.
 « localisation » : « item 3 », « consigne étape 2 », « rappel »… « correction » : ce qu'il faut changer, avec le texte de remplacement quand c'est possible.
 Commence par « raisonnement » : ton examen détaillé, item par item.`;
+}
+
+/** Comparaison globale, distincte des examens complets de chaque parcours. */
+export function utilisateurComparaison({ fiches, reglages, analyse, ...contexte }) {
+  return `${CONTEXTE(contexte)}
+
+${bloc('ANALYSE DIDACTIQUE DE RÉFÉRENCE', analyseEnTexte(analyse))}
+
+PARCOURS À COMPARER
+${reglages.map((r) => `=== PARCOURS ${parcoursParId(r.type).nom.toUpperCase()} (« ${r.type} ») : ${decrireReglage(r)} ===\n${ficheEnTexte(fiches[r.type])}`).join('\n\n')}
+
+Chaque parcours fait déjà l’objet d’un examen détaillé distinct. Ta mission est maintenant la comparaison globale : objectif réellement commun, différence des tâches cognitives, exigence du Défi par rapport au Soutien, étayage, cohérence du parcours Accessible, variété des exercices. Appuie-toi sur les tâches réellement demandées et sur l’analyse, sans assimiler le niveau de Bloom au seul verbe de consigne.
+Examine tous les parcours ensemble avec le même niveau d’exigence. Dans « raisonnement », justifie ta comparaison. Dans « synthese » et « progression », donne ta conclusion commune.
+Dans « parcours », fournis exactement une entrée par parcours présent. Les tableaux « items » restent vides car les items sont examinés séparément. Rattache chaque problème global au parcours à corriger, avec gravité, catégorie, localisation, constat et correction concrète. Un problème important ou bloquant impose le verdict « a_reviser ».`;
 }
 
 // ---------------------------------------------------------------------------

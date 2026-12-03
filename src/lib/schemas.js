@@ -175,6 +175,9 @@ export const CritiqueSchema = z.object({
       z.object({
         parcours: z.enum(PARCOURS_IDS),
         verdict: z.enum(['conforme', 'a_reviser']).catch('a_reviser'),
+        statut: z.enum(['ok', 'erreur']).optional(),
+        erreur: z.string().max(800).optional(),
+        synthese: z.string().max(900).optional(),
         items: z
           .array(
             z.object({
@@ -195,11 +198,13 @@ export const CritiqueSchema = z.object({
               correction: chaine(500),
             })
           )
-          .max(12),
+          // Inclut les problèmes ajoutés par le serveur et par la comparaison globale.
+          .max(40),
       })
     )
     .max(3),
   progression: z.object({ coherente: booleen, commentaire: chaine(500) }),
+  verification_progression: z.boolean().optional(),
 });
 
 export const CRITIQUE_JSON_SCHEMA = objet({
@@ -278,6 +283,7 @@ export const GenererEntree = z.object({
 
 export const CritiquerEntree = z.object({
   ...Contexte,
+  portee: z.enum(['complete', 'parcours', 'comparaison']).default('complete'),
   analyse: AnalyseClient.nullish(),
   reglages: z.array(ReglageParcours).min(1).max(3),
   fiches: z.object({
@@ -303,7 +309,7 @@ export const ReviserEntree = z.object({
       })
     )
     .min(1)
-    .max(15),
+    .max(40),
 });
 
 export const NATURES_CHAMP = ['titre', 'objectif', 'rappel', 'exemple', 'consigne', 'enonce', 'reponse', 'aide', 'production', 'critere'];
