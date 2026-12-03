@@ -10,12 +10,12 @@ async function connexion(page) {
 }
 
 test('accès : refus des requêtes anonymes et des entrées invalides', async ({ request }) => {
-  for (const route of ['generer', 'relire', 'ocr']) {
+  for (const route of ['analyser', 'generer', 'critiquer', 'reviser', 'relire', 'ocr']) {
     expect((await request.post(`/api/${route}`, { data: {} })).status()).toBe(401);
   }
   expect((await request.post('/api/acces', { data: { code: 'incorrect' } })).status()).toBe(401);
   expect((await request.post('/api/acces', { data: { code: 'code-de-test-local' } })).status()).toBe(200);
-  for (const route of ['generer', 'relire', 'ocr']) {
+  for (const route of ['analyser', 'generer', 'critiquer', 'reviser', 'relire', 'ocr']) {
     expect((await request.post(`/api/${route}`, { data: {} })).status()).toBe(400);
     expect((await request.get(`/api/${route}`)).status()).toBe(405);
   }
@@ -84,20 +84,69 @@ test('exemples : édition, sauvegarde, réouverture, export/import et impression
   await page.screenshot({ path: test.info().outputPath('bibliotheque-mobile.png'), fullPage: true });
 });
 
-test('Albert simulé : clé personnelle, génération, relecture et OCR via les vraies routes', async ({ page }) => {
+test('démarche approfondie : cinq étapes, cache, analyse modifiée et OCR via les vraies routes', async ({ page }) => {
   await connexion(page);
   await page.getByRole('button', { name: 'Réglages', exact: true }).click();
   await page.getByLabel('Ma clé Albert (facultatif)').fill('cle-personnelle-de-test');
   await page.getByRole('button', { name: 'Enregistrer les réglages' }).click();
+  const appels = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/')) appels.push(new URL(r.url()).pathname); });
   const generation = page.waitForResponse((r) => r.url().endsWith('/api/generer') && r.status() === 200);
+  const revision = page.waitForResponse((r) => r.url().endsWith('/api/reviser') && r.status() === 200);
   const relecture = page.waitForResponse((r) => r.url().endsWith('/api/relire') && r.status() === 200);
   await page.getByRole('button', { name: 'Générer les fiches', exact: true }).click();
   await generation;
-  expect((await (await relecture).json()).sources.albert).toBe(true);
+  expect((await (await revision).json()).compteRendu).toContain('corrigée');
+  expect((await (await relecture).json()).sources).toMatchObject({ verification: true, orthographe: true });
   await expect(page.getByRole('tab', { name: 'Soutien', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Défi', exact: true })).toBeVisible();
+  expect(appels).toEqual(['/api/analyser', '/api/generer', '/api/generer', '/api/critiquer', '/api/reviser', '/api/relire']);
+  await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
+  await expect(page.getByText('Révisée automatiquement', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Objectif commun')).toHaveValue(/écrire au pluriel/);
+  await page.screenshot({ path: test.info().outputPath('analyse-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('analyse-mobile.png'), fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  appels.length = 0;
+  await page.getByRole('button', { name: 'Générer les fiches', exact: true }).click();
+  await expect(page.getByText('Fiches reprises d’une démarche identique déjà menée.', { exact: true })).toBeVisible();
+  expect(appels).toEqual([]);
+  await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
+  await page.getByRole('textbox', { name: 'Règle', exact: true }).fill('La règle modifiée pour la classe est conservée.');
+  const nouvelleRedaction = page.waitForRequest((r) => r.url().endsWith('/api/generer'));
+  await page.getByRole('button', { name: 'Rédiger à nouveau à partir de cette analyse' }).click();
+  expect((await nouvelleRedaction).postDataJSON().analyse.regle).toBe('La règle modifiée pour la classe est conservée.');
+  await expect(page.getByRole('button', { name: 'Générer les fiches', exact: true })).toBeEnabled();
+  expect(appels).not.toContain('/api/analyser');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page).toHaveURL(/\?id=/);
+  await page.reload();
+  await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Règle', exact: true })).toHaveValue('La règle modifiée pour la classe est conservée.');
   const ocr = page.waitForResponse((r) => r.url().endsWith('/api/ocr') && r.status() === 200);
   await page.locator('input[type=file]').setInputFiles({ name: 'exercice.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH0sAAAAASUVORK5CYII=', 'base64') });
   await ocr;
   await expect(page.getByLabel('Collez l’exercice tel que vous le donnez à la classe')).toHaveValue('Complète : les chats …… dans le jardin.');
+});
+
+test('démarche rapide : analyse, rédaction et relecture, sans conserver une ancienne critique', async ({ page }) => {
+  await connexion(page);
+  await page.getByRole('button', { name: 'Voir des fiches d’exemple' }).click();
+  await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+  await page.getByLabel('Ma clé Albert (facultatif)').fill('cle-personnelle-de-test');
+  await page.getByRole('button', { name: 'Enregistrer les réglages' }).click();
+  await page.getByRole('radio', { name: 'Rapide', exact: true }).check();
+  const appels = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/')) appels.push(new URL(r.url()).pathname); });
+  await page.getByRole('button', { name: 'Générer les fiches', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Générer les fiches', exact: true })).toBeEnabled();
+  expect(appels).toContain('/api/analyser');
+  expect(appels).toContain('/api/relire');
+  expect(appels).not.toContain('/api/critiquer');
+  expect(appels).not.toContain('/api/reviser');
+  await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
+  await expect(page.getByRole('heading', { name: 'Critique croisée', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Objectif commun')).toBeVisible();
 });

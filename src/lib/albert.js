@@ -5,12 +5,18 @@ const BASE = (process.env.ALBERT_BASE_URL || 'https://albert.api.etalab.gouv.fr/
 
 // Identifiants de modèles (champ « id » de GET /v1/models), jamais des alias.
 export const MODELES = {
+  // Rédaction et révision des fiches.
   generation: process.env.ALBERT_MODEL_GENERATION || 'gemma-4-31b-it',
+  // Analyse didactique, critique croisée, vérification des réponses : un modèle qui raisonne,
+  // différent du rédacteur pour ne pas valider ses propres erreurs.
+  raisonnement: process.env.ALBERT_MODEL_RAISONNEMENT || 'gpt-oss-120b',
+  // Orthographe et grammaire : tâche simple, petit modèle à basse température.
   relecture: process.env.ALBERT_MODEL_RELECTURE || 'ministral-3-8b-instruct-2512',
   ocr: process.env.ALBERT_MODEL_OCR || 'lightonocr-3-4b',
 };
 
 export const albertConfigure = () => Boolean(process.env.ALBERT_API_KEY);
+const reflexionActivee = () => process.env.ALBERT_REFLEXION !== 'off';
 
 export class AlbertError extends Error {
   constructor(message, { status = 502, details = '' } = {}) {
@@ -31,10 +37,21 @@ function messageErreur(status) {
 
 function texteDuContenu(contenu) {
   if (typeof contenu === 'string') return contenu;
-  if (Array.isArray(contenu)) {
-    return contenu.map((p) => (typeof p === 'string' ? p : p?.text ?? '')).join('');
-  }
+  if (Array.isArray(contenu)) return contenu.map((p) => (typeof p === 'string' ? p : p?.text ?? '')).join('');
   return '';
+}
+
+/**
+ * Paramètres qui activent le raisonnement, selon la famille du modèle :
+ * - gpt-oss raisonne toujours ; on règle seulement l'effort (low, medium, high) ;
+ * - Gemma 4, Qwen, DeepSeek… : mode « thinking » via chat_template_kwargs.
+ */
+export function parametresReflexion(modele, effort) {
+  if (!effort || !reflexionActivee()) return {};
+  const m = modele.toLowerCase();
+  if (m.includes('gpt-oss')) return { reasoning_effort: effort };
+  if (/gemma-?4|qwen|deepseek|magistral/.test(m)) return { chat_template_kwargs: { enable_thinking: true } };
+  return {};
 }
 
 /** Appel brut à /chat/completions. */
@@ -56,10 +73,7 @@ export async function appelChat(body, { timeoutMs = 55000, cle = process.env.ALB
     });
     const brut = await reponse.text();
     if (!reponse.ok) {
-      throw new AlbertError(messageErreur(reponse.status), {
-        status: reponse.status,
-        details: brut.slice(0, 600),
-      });
+      throw new AlbertError(messageErreur(reponse.status), { status: reponse.status, details: brut.slice(0, 600) });
     }
     let data;
     try {
@@ -70,6 +84,7 @@ export async function appelChat(body, { timeoutMs = 55000, cle = process.env.ALB
     const choix = data.choices?.[0];
     return {
       contenu: texteDuContenu(choix?.message?.content),
+      reflexion: choix?.message?.reasoning_content ?? choix?.message?.reasoning ?? '',
       fin: choix?.finish_reason ?? null,
       usage: data.usage ?? null,
       modele: data.model ?? body.model,
@@ -85,60 +100,120 @@ export async function appelChat(body, { timeoutMs = 55000, cle = process.env.ALB
   }
 }
 
-/** Extrait l'objet JSON d'une réponse, même entourée de texte ou de balises ```json. */
+// ---------------------------------------------------------------------------
+// Extraction du JSON
+// ---------------------------------------------------------------------------
+
+/** Retire un raisonnement laissé dans le texte (<think>…</think>, canal « analysis »). */
+function sansReflexion(texte) {
+  return String(texte ?? '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<\|channel\|>analysis[\s\S]*?(<\|end\|>|<\|channel\|>final<\|message\|>)/gi, '')
+    .replace(/```(?:json)?/gi, '');
+}
+
+/** Liste des objets JSON de premier niveau présents dans un texte, dans l'ordre. */
+export function objetsJSON(texte) {
+  const t = sansReflexion(texte);
+  const objets = [];
+  let i = 0;
+  while ((i = t.indexOf('{', i)) !== -1) {
+    let profondeur = 0;
+    let dansChaine = false;
+    let echappe = false;
+    let fin = -1;
+    for (let j = i; j < t.length; j++) {
+      const c = t[j];
+      if (dansChaine) {
+        if (echappe) echappe = false;
+        else if (c === '\\') echappe = true;
+        else if (c === '"') dansChaine = false;
+      } else if (c === '"') dansChaine = true;
+      else if (c === '{') profondeur++;
+      else if (c === '}' && --profondeur === 0) {
+        fin = j;
+        break;
+      }
+    }
+    if (fin === -1) break;
+    try {
+      objets.push(JSON.parse(t.slice(i, fin + 1)));
+      i = fin + 1;
+    } catch {
+      i += 1;
+    }
+  }
+  return objets;
+}
+
 export function extraireJSON(texte) {
-  const nettoye = String(texte ?? '')
-    .replace(/```(?:json)?/gi, '')
-    .trim();
-  const debut = nettoye.indexOf('{');
-  const fin = nettoye.lastIndexOf('}');
-  if (debut === -1 || fin <= debut) throw new Error('aucun objet JSON trouvé dans la réponse');
-  return JSON.parse(nettoye.slice(debut, fin + 1));
+  const objets = objetsJSON(texte);
+  if (!objets.length) throw new Error('aucun objet JSON trouvé dans la réponse');
+  return objets[objets.length - 1];
 }
 
 function valider(contenu, schema) {
-  let objet;
-  try {
-    objet = extraireJSON(contenu);
-  } catch (e) {
-    return { ok: false, erreur: `JSON invalide (${e.message})` };
+  const objets = objetsJSON(contenu);
+  if (!objets.length) return { ok: false, erreur: 'aucun objet JSON valide dans la réponse' };
+  let erreur = '';
+  // Le dernier objet est en général la réponse finale ; on remonte si besoin.
+  for (const objet of [...objets].reverse()) {
+    const r = schema.safeParse(objet);
+    if (r.success) return { ok: true, donnees: r.data };
+    if (!erreur) {
+      erreur = r.error.issues
+        .slice(0, 8)
+        .map((i) => `${i.path.join('.') || 'racine'} : ${i.message}`)
+        .join(' ; ');
+    }
   }
-  const resultat = schema.safeParse(objet);
-  if (resultat.success) return { ok: true, donnees: resultat.data };
-  const erreur = resultat.error.issues
-    .slice(0, 8)
-    .map((i) => `${i.path.join('.') || 'racine'} : ${i.message}`)
-    .join(' ; ');
   return { ok: false, erreur };
 }
 
-// Mémorise, par modèle, le format de sortie accepté par l'instance Albert.
+// ---------------------------------------------------------------------------
+// Appel avec sortie structurée, raisonnement et replis
+// ---------------------------------------------------------------------------
+
 const FORMATS = ['json_schema', 'json_object', 'aucun'];
 const formatRetenu = new Map();
+const reflexionRefusee = new Set();
 
 function responseFormat(format, nom, jsonSchema) {
-  if (format === 'json_schema') {
-    return { type: 'json_schema', json_schema: { name: nom, strict: true, schema: jsonSchema } };
-  }
+  if (format === 'json_schema') return { type: 'json_schema', json_schema: { name: nom, strict: true, schema: jsonSchema } };
   if (format === 'json_object') return { type: 'json_object' };
   return undefined;
 }
 
-async function appelAvecFormat({ modele, messages, temperature, maxTokens, nom, jsonSchema, timeoutMs, cle }) {
+async function appelStructure({ modele, messages, temperature, maxTokens, nom, jsonSchema, timeoutMs, cle, effort, echeance }) {
   const depart = formatRetenu.get(modele) ?? 'json_schema';
+  const reflexionPossible = Boolean(effort) && Object.keys(parametresReflexion(modele, effort)).length > 0;
+  // Le raisonnement passe avant le format strict : la réponse est de toute façon validée ensuite.
+  const variantes = reflexionPossible && !reflexionRefusee.has(modele) ? [true, false] : [false];
   let derniere;
-  for (const format of FORMATS.slice(FORMATS.indexOf(depart))) {
-    const body = { model: modele, messages, temperature, max_tokens: maxTokens, stream: false };
-    const rf = responseFormat(format, nom, jsonSchema);
-    if (rf) body.response_format = rf;
-    try {
-      const r = await appelChat(body, { timeoutMs, cle });
-      formatRetenu.set(modele, format);
-      return { ...r, format };
-    } catch (e) {
-      derniere = e;
-      // Seules les erreurs 400/422 peuvent venir d'un format non pris en charge.
-      if (!(e instanceof AlbertError) || ![400, 422].includes(e.status)) throw e;
+  for (const avecReflexion of variantes) {
+    for (const format of FORMATS.slice(FORMATS.indexOf(depart))) {
+      const body = {
+        model: modele,
+        messages,
+        temperature,
+        max_tokens: maxTokens,
+        stream: false,
+        ...(avecReflexion ? parametresReflexion(modele, effort) : {}),
+      };
+      const rf = responseFormat(format, nom, jsonSchema);
+      if (rf) body.response_format = rf;
+      const reste = echeance - Date.now();
+      if (reste <= 0) throw new AlbertError('Le délai maximal de cette étape a été atteint. Relancez.', { status: 504 });
+      try {
+        const r = await appelChat(body, { timeoutMs: Math.min(timeoutMs, reste), cle });
+        formatRetenu.set(modele, format);
+        if (!avecReflexion && reflexionPossible) reflexionRefusee.add(modele);
+        return { ...r, format, reflexionActive: avecReflexion };
+      } catch (e) {
+        derniere = e;
+        // Seules les erreurs 400/422 peuvent venir d'un paramètre non pris en charge.
+        if (!(e instanceof AlbertError) || ![400, 422].includes(e.status)) throw e;
+      }
     }
   }
   throw derniere;
@@ -147,6 +222,7 @@ async function appelAvecFormat({ modele, messages, temperature, maxTokens, nom, 
 /**
  * Demande un objet JSON à Albert, le valide avec zod et tente une réparation
  * unique si la première réponse est invalide.
+ * effort : null (pas de raisonnement), 'low', 'medium' ou 'high'.
  */
 export async function chatJSON({
   modele,
@@ -158,42 +234,52 @@ export async function chatJSON({
   temperature = 0.7,
   maxTokens = 3000,
   timeoutMs = 55000,
+  budgetMs = timeoutMs * 2,
+  effort = null,
   cle,
 }) {
+  const debut = Date.now();
+  const echeance = debut + budgetMs;
   const messages = [
     { role: 'system', content: systeme },
     { role: 'user', content: utilisateur },
   ];
-  const premier = await appelAvecFormat({ modele, messages, temperature, maxTokens, nom, jsonSchema, timeoutMs, cle });
+  const premier = await appelStructure({ modele, messages, temperature, maxTokens, nom, jsonSchema, timeoutMs, cle, effort, echeance });
   let verdict = valider(premier.contenu, schema);
-  if (verdict.ok) {
-    return { donnees: verdict.donnees, format: premier.format, reparation: false, modele: premier.modele };
-  }
+  const meta = { format: premier.format, reflexion: premier.reflexionActive, modele: premier.modele };
+  if (verdict.ok) return { donnees: verdict.donnees, reparation: false, ...meta };
 
+  const reste = budgetMs - (Date.now() - debut);
+  if (reste < 20000) {
+    throw new AlbertError('La réponse d’Albert est incomplète et le temps manque pour la réparer. Relancez.', {
+      status: 502,
+      details: verdict.erreur,
+    });
+  }
   const tronque = premier.fin === 'length' ? ' Ta réponse a été coupée : sois plus concis.' : '';
   messages.push(
-    { role: 'assistant', content: premier.contenu.slice(0, 8000) },
+    { role: 'assistant', content: sansReflexion(premier.contenu).slice(0, 12000) },
     {
       role: 'user',
       content: `Ta réponse ne respecte pas le format demandé : ${verdict.erreur}.${tronque} Renvoie uniquement l'objet JSON corrigé et complet, sans aucun texte autour.`,
     }
   );
-  const second = await appelAvecFormat({
+  const second = await appelStructure({
     modele,
     messages,
     temperature: Math.min(temperature, 0.3),
     maxTokens,
     nom,
     jsonSchema,
-    timeoutMs,
+    timeoutMs: Math.min(timeoutMs, reste - 5000),
     cle,
+    effort: null,
+    echeance,
   });
   verdict = valider(second.contenu, schema);
-  if (verdict.ok) {
-    return { donnees: verdict.donnees, format: second.format, reparation: true, modele: second.modele };
-  }
+  if (verdict.ok) return { donnees: verdict.donnees, reparation: true, ...meta };
   throw new AlbertError(
-    'La réponse d’Albert ne respecte pas le format attendu, même après une seconde tentative. Relancez la génération.',
+    'La réponse d’Albert ne respecte pas le format attendu, même après une seconde tentative. Relancez.',
     { status: 502, details: verdict.erreur }
   );
 }
@@ -221,5 +307,5 @@ export async function transcrireImage(dataUrl, cle) {
     },
     { timeoutMs: 55000, cle }
   );
-  return r.contenu.replace(/```[a-z]*/gi, '').trim();
+  return sansReflexion(r.contenu).trim();
 }

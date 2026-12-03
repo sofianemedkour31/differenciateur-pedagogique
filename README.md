@@ -1,12 +1,33 @@
-# Différenciateur pédagogique v4
+# Différenciateur pédagogique v4.1
 
 Fiches d’exercices différenciées au format A5, générées avec **Albert API** (l’IA de l’État) à partir d’un exercice d’étude de la langue.
 
 - Trois parcours au même objectif : **Soutien**, **Défi** et **Accessible** (ULIS, FALC, pictogrammes, gros caractères). Pour chacun, vous réglez le niveau de Bloom, l’étayage (fort, modéré, léger) et le nombre d’items.
 - Tout reste modifiable : titre, objectif, rappel, exemple résolu, étapes de consigne avec pictogramme, items (énoncé, réponse, coup de pouce, niveau), production écrite sur lignes Seyès, critères de réussite.
-- Relecture automatique : un second modèle Albert signale les fautes, les réponses douteuses et les ambiguïtés. Des contrôles sans IA s’y ajoutent (dépassement de la page A5, réponse manquante, item d’application absent, consignes FALC trop longues). Vous appliquez ou ignorez chaque point.
+- Une démarche réflexive en cinq étapes (voir plus bas) : analyse, rédaction, critique croisée, révision, relecture. Des contrôles sans IA s’y ajoutent : dépassement de la page A5, réponse manquante, item d’application absent, consignes FALC trop longues, écart entre le niveau de Bloom déclaré et le niveau estimé. Vous appliquez ou ignorez chaque point signalé.
 - Impression en A5, ou deux A5 sur une feuille A4 paysage. Corrigés en option, sans fond coloré. Sur la fiche élève, le parcours peut être désigné par une forme (« Parcours rond ») plutôt que par « Soutien ».
 - Import d’un exercice papier par photo (OCR Albert).
+
+## La démarche réflexive
+
+| Étape | Modèle | Ce qui se passe |
+|---|---|---|
+| 1. Analyse didactique | `gpt-oss-120b`, raisonnement élevé | Objectif commun, règle, exceptions retenues pour le niveau, erreurs prévisibles, 8 à 16 exemples dont la réponse est vérifiée, plan de chaque parcours. |
+| 2. Rédaction | `gemma-4-31b-it`, mode réflexion | Un appel par parcours, en parallèle. Chaque fiche part de l’analyse, reprend l’objectif mot pour mot et puise dans les exemples vérifiés. Un brouillon de réflexion précède la fiche, puis il est retiré. |
+| 3. Critique croisée | `gpt-oss-120b`, raisonnement élevé | Un autre modèle que le rédacteur refait chaque item et applique une grille : justesse, objectif, Bloom réel de chaque item, étayage, FALC, progression entre parcours, consignes, langue, longueur. Chaque problème est classé bloquant, important ou mineur. |
+| 4. Révision | `gemma-4-31b-it`, mode réflexion | Les fiches qui ont un problème bloquant ou important sont corrigées par leur rédacteur, avec un compte rendu de chaque correction. |
+| 5. Relecture finale | `gpt-oss-120b` et `ministral-3-8b` | L’un vérifie les réponses, les ambiguïtés et les consignes ; l’autre l’orthographe et la grammaire. Les points relevés vous sont proposés, rien n’est modifié sans vous. |
+
+L’onglet « Analyse et démarche » montre chaque étape, la critique et les comptes rendus de révision. L’analyse y est modifiable : corrigez une règle, retirez un exemple douteux, puis cliquez sur « Rédiger à nouveau à partir de cette analyse ».
+
+Deux modes au choix sous le bouton de génération :
+
+- **Approfondie** : les cinq étapes, environ 3 à 5 minutes et 7 à 10 appels à Albert pour trois parcours.
+- **Rapide** : analyse, rédaction et relecture, environ 1 à 2 minutes.
+
+Ces durées sont des estimations, à mesurer sur votre instance. Une démarche identique déjà menée est reprise du navigateur sans nouvel appel.
+
+Si l’instance Albert refuse les paramètres de raisonnement, l’application relance la requête sans eux et le retient. La réflexion reste alors assurée par le champ de brouillon que chaque réponse doit remplir avant la fiche. `ALBERT_REFLEXION=off` coupe le raisonnement partout.
 
 ## Où sont les données ?
 
@@ -40,7 +61,7 @@ npm run test:e2e             # parcours dans Chromium, après compilation
 npm audit                    # vulnérabilités des dépendances
 ```
 
-Les tests navigateur démarrent l’application sur le port 3100 et un faux service Albert sur le port 3101. Ils vérifient l’accès, les entrées invalides, l’absence de clé, l’édition, la bibliothèque, l’import/export, l’impression A5/A4 et les routes de génération, relecture et OCR avec une clé fictive. Ils ne consomment aucun quota. La génération réelle et la disponibilité des modèles doivent être confirmées avec une clé Albert valide.
+Les tests navigateur démarrent l’application sur le port 3100 et un faux service Albert sur le port 3101. Ils vérifient l’accès, les entrées invalides, l’absence de clé, l’édition, la bibliothèque, l’import/export, l’impression A5/A4, les cinq étapes de la démarche approfondie, le mode rapide, le cache, la modification de l’analyse et l’OCR avec une clé fictive. Ils ne consomment aucun quota. La génération réelle et la disponibilité des modèles doivent être confirmées avec une clé Albert valide.
 
 Les exports PDF de vérification sont placés dans `test-results/`, ignoré par Git. Une installation existante de Chromium peut être utilisée avec `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`.
 
@@ -59,15 +80,18 @@ Les deux peuvent coexister : la clé personnelle est prioritaire.
 2. Ajoutez les variables de `.env.example` dans les réglages du projet.
 3. `vercel.json` place les fonctions à Paris (`cdg1`).
 
-Une génération dure 20 à 40 secondes. Les routes déclarent une durée maximale de 120 s, accordée par le calcul « Fluid » de Vercel, activé par défaut sur les projets récents.
+Chaque étape est une route séparée, appelée depuis le navigateur : aucune fonction ne porte toute la démarche. Les routes déclarent une durée maximale de 300 s, accordée par le calcul « Fluid » de Vercel, activé par défaut sur les projets récents.
 
 ## Modèles utilisés
 
 | Rôle | Variable | Valeur par défaut |
 |---|---|---|
-| Rédaction des fiches | `ALBERT_MODEL_GENERATION` | `gemma-4-31b-it` |
-| Relecture | `ALBERT_MODEL_RELECTURE` | `ministral-3-8b-instruct-2512` |
+| Rédaction et révision | `ALBERT_MODEL_GENERATION` | `gemma-4-31b-it` |
+| Analyse, critique, vérification des réponses | `ALBERT_MODEL_RAISONNEMENT` | `gpt-oss-120b` |
+| Orthographe et grammaire | `ALBERT_MODEL_RELECTURE` | `ministral-3-8b-instruct-2512` |
 | Photo → texte | `ALBERT_MODEL_OCR` | `lightonocr-3-4b` |
+
+Le rédacteur et le critique doivent rester deux modèles différents : un modèle qui relit son propre travail valide souvent ses erreurs. Au palier « Expérimentation », `gpt-oss-120b` est limité à 10 requêtes par minute et 1 000 par jour, soit trois appels par démarche approfondie.
 
 Le catalogue d’Albert évolue souvent. Si un modèle est retiré, remplacez l’identifiant par celui que renvoie `GET https://albert.api.etalab.gouv.fr/v1/models`, sans rien changer d’autre.
 
@@ -75,7 +99,8 @@ La sortie est contrainte par un schéma JSON. Si l’instance Albert ne l’acce
 
 ## Personnaliser
 
-- **Prompts** : `src/lib/prompts.js`. Ils contiennent les règles de langue, la terminologie, les consignes par parcours et le format attendu.
+- **Prompts** : `src/lib/prompts.js`, une section par étape (analyse, rédaction, grille de critique, révision, relecture).
+- **Enchaînement des étapes** : `src/lib/demarche.js`.
 - **Niveaux de Bloom, étayages, parcours, notions proposées** : `src/lib/pedagogie.js`.
 - **Mise en page de la fiche A5** : `src/components/fiche/FicheA5.jsx` et la section « Fiche A5 » de `src/styles/globals.css`.
 - **Police Luciole** pour les fiches : voir `public/fonts/LISEZMOI.txt`. Sans elle, Atkinson Hyperlegible est utilisée.
@@ -89,12 +114,15 @@ src/
     index.js              Créer des fiches
     bibliotheque.js       Ma bibliothèque (navigateur)
     acces.js              Code d’accès (si ACCESS_CODE)
-    api/generer.js        Relais Albert : une fiche par parcours
-    api/relire.js         Relais Albert (+ Grammalecte) : relecture
+    api/analyser.js       Étape 1 : analyse didactique
+    api/generer.js        Étape 2 : rédaction d’un parcours
+    api/critiquer.js      Étape 3 : critique croisée
+    api/reviser.js        Étape 4 : révision d’un parcours
+    api/relire.js         Étape 5 : relecture finale (+ Grammalecte)
     api/ocr.js            Relais Albert : photo → texte
     api/etat.js, api/acces.js
   components/
-    creation/             Réglages, points à vérifier
+    creation/             Réglages, analyse et démarche, points à vérifier
     fiche/                Fiche A5, aperçu, éditeur, pictogrammes
     impression/           Options et zone d’impression
   lib/                    Albert, schémas, prompts, stockage local, contrôles

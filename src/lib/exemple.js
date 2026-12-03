@@ -100,3 +100,113 @@ export const FICHES_DEMO = {
     criteres: ["J'ai écrit -aux à la fin des mots."],
   },
 };
+
+export const ANALYSE_DEMO = {
+  notion: 'Le pluriel des noms en -al',
+  objectif: "Je suis capable d'écrire au pluriel les noms terminés par -al.",
+  regle:
+    'La plupart des noms terminés par -al font leur pluriel en -aux : un cheval → des chevaux. Quelques noms prennent un -s : un bal → des bals, un festival → des festivals, un carnaval → des carnavals.',
+  exceptions: ['bal → bals', 'carnaval → carnavals', 'festival → festivals', 'récital → récitals', 'chacal → chacals', 'régal → régals'],
+  prerequis: ['Distinguer le singulier et le pluriel', 'Repérer le déterminant qui marque le pluriel (des, les)'],
+  erreurs_previsibles: [
+    'Ajouter seulement un -s : des chevals',
+    'Écrire -aus ou -eaux : des chevaus, des cheveaux',
+    'Appliquer -aux aux exceptions : des « baux » au lieu de des bals',
+    'Oublier le -x final : des animau',
+  ],
+  corpus: [
+    { entree: 'un cheval', sortie: 'des chevaux', cas: 'regulier', remarque: '' },
+    { entree: 'un journal', sortie: 'des journaux', cas: 'regulier', remarque: '' },
+    { entree: 'un animal', sortie: 'des animaux', cas: 'regulier', remarque: '' },
+    { entree: 'un hôpital', sortie: 'des hôpitaux', cas: 'regulier', remarque: 'garder l’accent circonflexe' },
+    { entree: 'un canal', sortie: 'des canaux', cas: 'regulier', remarque: '' },
+    { entree: 'un signal', sortie: 'des signaux', cas: 'regulier', remarque: '' },
+    { entree: 'un local', sortie: 'des locaux', cas: 'regulier', remarque: 'le nom : une pièce, une salle' },
+    { entree: 'un métal', sortie: 'des métaux', cas: 'regulier', remarque: '' },
+    { entree: 'un bal', sortie: 'des bals', cas: 'exception', remarque: '' },
+    { entree: 'un festival', sortie: 'des festivals', cas: 'exception', remarque: '' },
+    { entree: 'un carnaval', sortie: 'des carnavals', cas: 'exception', remarque: '' },
+    { entree: 'des chevals / des chevaux', sortie: 'des chevaux', cas: 'piege', remarque: 'forme fautive fréquente' },
+  ],
+  plans: [
+    {
+      parcours: 'soutien',
+      intention: 'Appliquer la règle générale sur des noms fréquents, avec un exemple résolu et une seule exception rappelée (bal).',
+      types_items: ['transformation du singulier au pluriel', 'choix entre deux formes'],
+      etayage: 'Rappel complet, exemple résolu, coup de pouce pour chaque item.',
+    },
+    {
+      parcours: 'defi',
+      intention: 'Distinguer la règle et les exceptions, corriger des phrases et justifier chaque correction.',
+      types_items: ['correction justifiée', 'classement règle ou exception', 'production de phrases sous contrainte'],
+      etayage: 'Ni exemple ni coup de pouce ; une justification est demandée.',
+    },
+    {
+      parcours: 'accessible',
+      intention: 'Appliquer la seule règle générale sur quatre noms très courants, sans exception.',
+      types_items: ['transformation avec modèle visible', 'choix entre deux mots'],
+      etayage: 'Rappel en une phrase, exemple résolu, pictogrammes, coup de pouce court.',
+    },
+  ],
+  vigilance: [
+    'Écarter « idéal » et « final », dont le pluriel hésite (idéals ou idéaux, finals ou finaux).',
+    'Écarter « travail » : il se termine par -ail, c’est une autre règle.',
+  ],
+};
+
+export const CRITIQUE_DEMO = {
+  synthese:
+    'Les trois fiches servent le même objectif et la progression est respectée. Les réponses attendues sont justes. Deux remarques mineures portent sur la consigne de production du Défi et sur un item de choix du parcours Accessible.',
+  parcours: [
+    {
+      parcours: 'soutien',
+      verdict: 'conforme',
+      items: [1, 2, 3, 4, 5].map((n) => ({ numero: n, bloom_reel: n === 3 ? 2 : 3, reponse_juste: true, commentaire: '' })),
+      problemes: [],
+    },
+    {
+      parcours: 'defi',
+      verdict: 'conforme',
+      items: [1, 2, 3, 4].map((n) => ({ numero: n, bloom_reel: n === 4 ? 4 : 5, reponse_juste: true, commentaire: '' })),
+      problemes: [
+        {
+          gravite: 'mineur',
+          categorie: 'consigne',
+          localisation: 'production écrite',
+          constat: 'La contrainte de longueur arrive en fin de phrase et peut passer inaperçue.',
+          correction: 'Raconte en trois phrases une fête au village.',
+        },
+      ],
+    },
+    {
+      parcours: 'accessible',
+      verdict: 'conforme',
+      items: [1, 2, 3, 4].map((n) => ({ numero: n, bloom_reel: n === 4 ? 2 : 3, reponse_juste: true, commentaire: '' })),
+      problemes: [
+        {
+          gravite: 'mineur',
+          categorie: 'falc',
+          localisation: 'item 4',
+          constat: 'La forme fautive « des chevals » est écrite sur la fiche : certains élèves risquent de la mémoriser.',
+          correction: 'Remplacer par une transformation : un hôpital → des …… (hôpitaux).',
+        },
+      ],
+    },
+  ],
+  progression: {
+    coherente: true,
+    commentaire:
+      'Le Soutien applique la règle avec appui, le Défi ajoute les exceptions et la justification, l’Accessible s’en tient à la règle générale.',
+  },
+  revises: [],
+  comptesRendus: {},
+  date: null,
+};
+
+export const JOURNAL_DEMO = [
+  { etape: 'analyse', statut: 'ok', detail: '12 exemples vérifiés, 4 erreurs prévisibles.' },
+  { etape: 'redaction', statut: 'ok', detail: 'Soutien, Défi, Accessible : rédigés.' },
+  { etape: 'critique', statut: 'ok', detail: '2 problèmes relevés, dont 0 à corriger.' },
+  { etape: 'revision', statut: 'saute', detail: 'Aucune fiche à réviser.' },
+  { etape: 'relecture', statut: 'ok', detail: 'Aucun point à vérifier.' },
+];

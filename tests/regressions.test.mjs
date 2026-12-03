@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { destinationInterne } from '../src/lib/navigation.js';
 import { refuserAcces } from '../src/lib/api.js';
-import { FicheSchema, GenererEntree } from '../src/lib/schemas.js';
-import { FICHES_DEMO } from '../src/lib/exemple.js';
+import { FicheSchema, GenererEntree, AnalyseClient, AnalyseSchema } from '../src/lib/schemas.js';
+import { FICHES_DEMO, ANALYSE_DEMO, CRITIQUE_DEMO, JOURNAL_DEMO } from '../src/lib/exemple.js';
 import { projetVide, preparerFiche } from '../src/lib/projet.js';
 import { enregistrerFiche, chargerFiche, exporterFiche, exporterBibliotheque, importerDonnees, listerFiches, dupliquerFiche, supprimerFiche } from '../src/lib/stockage.js';
 
@@ -66,4 +66,26 @@ test('bibliothèque : enregistrer, rouvrir, dupliquer, exporter et importer sans
   assert.throws(() => importerDonnees({ ...sauvegarde, fiches: [...sauvegarde.fiches, null] }), /invalide/);
   assert.deepEqual(exporterBibliotheque().fiches, avant.fiches);
   delete globalThis.localStorage;
+});
+
+test('les exports v4.1 conservent analyse, critique, journal, mode et Bloom estimé', () => {
+  assert.equal(AnalyseClient.safeParse({ ...ANALYSE_DEMO, corpus: [] }).success, true);
+  assert.equal(AnalyseSchema.safeParse({ ...ANALYSE_DEMO, corpus: [] }).success, false);
+  const contenu = new Map();
+  globalThis.localStorage = { getItem: (k) => contenu.get(k) ?? null, setItem: (k, v) => contenu.set(k, v) };
+  try {
+    const projet = { ...projetVide(), mode: 'rapide', analyse: structuredClone(ANALYSE_DEMO), critique: CRITIQUE_DEMO, journal: JOURNAL_DEMO,
+      fiches: { soutien: preparerFiche(FICHES_DEMO.soutien) } };
+    // Une ligne de corpus ajoutée mais encore vide doit pouvoir être sauvegardée.
+    projet.analyse.corpus.push({ entree: '', sortie: '', cas: 'regulier', remarque: '' });
+    projet.fiches.soutien.items[0].bloom_verifie = 2;
+    importerDonnees(exporterFiche(projet));
+    const relu = chargerFiche(listerFiches()[0].id);
+    assert.deepEqual(relu.analyse, projet.analyse);
+    assert.deepEqual(relu.critique, projet.critique);
+    assert.deepEqual(relu.journal, projet.journal);
+    assert.equal(relu.mode, 'rapide');
+    assert.equal(relu.fiches.soutien.items[0].bloom_verifie, 2);
+    assert.throws(() => importerDonnees(exporterFiche({ ...projet, critique: { parcours: 'invalide' } })), /invalide/);
+  } finally { delete globalThis.localStorage; }
 });

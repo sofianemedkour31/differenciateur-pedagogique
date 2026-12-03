@@ -7,6 +7,7 @@ import Coque from '@/components/Coque';
 import { Bouton } from '@/components/ui';
 import PanneauReglages from '@/components/creation/PanneauReglages';
 import PanneauVerification from '@/components/creation/PanneauVerification';
+import PanneauAnalyse from '@/components/creation/PanneauAnalyse';
 import EditeurFiche from '@/components/fiche/EditeurFiche';
 import FicheA5 from '@/components/fiche/FicheA5';
 import ApercuA5 from '@/components/fiche/ApercuA5';
@@ -15,18 +16,16 @@ import { DialogueImpression, IMPRESSION_DEFAUT, ZoneImpression } from '@/compone
 import { BLOOM, ETAYAGES, PARCOURS } from '@/lib/pedagogie';
 import {
   analyserCle,
-  champsDeFiche,
   ecrireChamp,
   lireChamp,
   parcoursAvecFiche,
   preparerFiche,
   projetVide,
   titreProjet,
-  uid,
 } from '@/lib/projet';
 import { controlerProjet } from '@/lib/controles';
-import { appelerApi, slug, telechargerJSON } from '@/lib/client';
-import { cleCache, ecrireCache, lireCache } from '@/lib/cache';
+import { slug, telechargerJSON } from '@/lib/client';
+import { lancerDemarche, relireFiches } from '@/lib/demarche';
 import { notifier } from '@/lib/notifier';
 import {
   chargerFiche,
@@ -36,7 +35,7 @@ import {
   exporterFiche,
   lireBrouillon,
 } from '@/lib/stockage';
-import { EXERCICE_EXEMPLE, FICHES_DEMO, LECON_EXEMPLE, NOTION_EXEMPLE } from '@/lib/exemple';
+import { ANALYSE_DEMO, CRITIQUE_DEMO, EXERCICE_EXEMPLE, FICHES_DEMO, JOURNAL_DEMO, LECON_EXEMPLE, NOTION_EXEMPLE } from '@/lib/exemple';
 
 const ACCENTS = { soutien: 'var(--color-soutien)', defi: 'var(--color-defi)', accessible: 'var(--color-accessible)' };
 
@@ -72,7 +71,8 @@ export default function Creer() {
   const [projet, setProjet] = useState(projetVide);
   const [pret, setPret] = useState(false);
   const [onglet, setOnglet] = useState(null);
-  const [etats, setEtats] = useState({});
+  const [etapes, setEtapes] = useState({});
+  const [enCours, setEnCours] = useState(false);
   const [relecture, setRelecture] = useState({ statut: 'inactive' });
   const [debordements, setDebordements] = useState({});
   const [dialogueImpression, setDialogueImpression] = useState(false);
@@ -82,7 +82,6 @@ export default function Creer() {
   projetRef.current = projet;
 
   const majProjet = useCallback((fn) => setProjet((p) => ({ ...fn(p), majLe: new Date().toISOString() })), []);
-  const enCours = Object.values(etats).some((e) => e.statut === 'chargement');
 
   // Ouverture d'une fiche de la bibliothèque, sinon reprise du brouillon.
   useEffect(() => {
@@ -118,7 +117,7 @@ export default function Creer() {
   );
 
   const onglets = parcoursAvecFiche(projet).filter((p) => projet.parcours[p.id]?.actif);
-  const ongletActif = onglet === 'verification' || onglets.some((p) => p.id === onglet) ? onglet : onglets[0]?.id;
+  const ongletActif = ['verification', 'analyse'].includes(onglet) || onglets.some((p) => p.id === onglet) ? onglet : onglets[0]?.id;
   const controles = useMemo(() => controlerProjet(projet, debordements), [projet, debordements]);
   const nbOuverts = projet.signalements.filter((s) => s.statut === 'ouvert').length;
 
@@ -130,97 +129,66 @@ export default function Creer() {
   }, [projet.signalements, controles]);
 
   // ------------------------------------------------------------------
-  // Relecture
+  // Relecture seule (bouton « Relire à nouveau »)
   // ------------------------------------------------------------------
-  const relire = useCallback(
-    async (fiches, ids) => {
-      const champs = [];
-      const table = {};
-      ids.forEach((p) =>
-        champsDeFiche(p, fiches[p]).forEach((c) => {
-          const id = `c${champs.length + 1}`;
-          table[id] = c.cle;
-          champs.push({ id, parcours: p, nature: c.nature, texte: c.texte.slice(0, 1000) });
-        })
-      );
-      if (!champs.length) return;
-      setRelecture({ statut: 'chargement' });
-      try {
-        const { niveau, notion } = projetRef.current;
-        const data = await appelerApi('/api/relire', { method: 'POST', body: { champs, niveau, notion } });
-        const nouveaux = data.signalements.map((s) => ({
-          id: uid(),
-          parcours: analyserCle(table[s.id]).p,
-          cle: table[s.id],
-          type: s.type,
-          extrait: s.extrait,
-          suggestion: s.suggestion,
-          explication: s.explication,
-          source: s.source,
-          statut: 'ouvert',
-        }));
-        majProjet((p) => ({
-          ...p,
-          signalements: [...p.signalements.filter((s) => !ids.includes(s.parcours)), ...nouveaux],
-        }));
-        setRelecture({ statut: 'ok', sources: data.sources, avertissements: data.avertissements });
-      } catch (e) {
-        setRelecture({ statut: 'erreur', message: e.message });
-      }
-    },
-    [majProjet]
-  );
+  const relire = async (ids) => {
+    setRelecture({ statut: 'chargement' });
+    try {
+      const actuel = projetRef.current;
+      const r = await relireFiches(actuel.fiches, ids, actuel);
+      majProjet((p) => ({ ...p, signalements: [...p.signalements.filter((s) => !ids.includes(s.parcours)), ...r.signalements] }));
+      setRelecture({ statut: 'ok', sources: r.sources, avertissements: r.avertissements });
+    } catch (e) {
+      setRelecture({ statut: 'erreur', message: e.message });
+    }
+  };
 
   // ------------------------------------------------------------------
-  // Génération : un appel par parcours, en parallèle
+  // Démarche réflexive : analyse, rédaction, critique, révision, relecture
   // ------------------------------------------------------------------
-  const generer = async (seulement = null) => {
+  const generer = async ({ seulement = null, reutiliserAnalyse = false } = {}) => {
     const actuel = projetRef.current;
     const cibles = seulement ? [seulement] : PARCOURS.map((p) => p.id).filter((id) => actuel.parcours[id].actif);
-    if (!cibles.length) return;
-    setEtats((e) => ({
-      ...(seulement ? e : {}),
-      ...Object.fromEntries(cibles.map((id) => [id, { statut: 'chargement' }])),
-    }));
-
-    const base = { source: actuel.source, notion: actuel.notion, lecon: actuel.lecon, niveau: actuel.niveau };
-    const nouvelles = {};
-    await Promise.all(
-      cibles.map(async (id) => {
-        const r = actuel.parcours[id];
-        const demande = { ...base, parcours: { type: id, bloom: r.bloom, etayage: r.etayage, nbItems: r.nbItems } };
-        try {
-          const cle = await cleCache(demande);
-          let brute = seulement ? null : lireCache(cle);
-          let meta = { cache: true };
-          if (!brute) {
-            const data = await appelerApi('/api/generer', { method: 'POST', body: demande });
-            brute = data.fiche;
-            meta = data.meta;
-            ecrireCache(cle, brute);
-          }
-          const fiche = preparerFiche(brute);
-          nouvelles[id] = fiche;
-          majProjet((p) => ({
-            ...p,
-            fiches: { ...p.fiches, [id]: fiche },
-            meta: { ...p.meta, [id]: { ...meta, reglage: r } },
-            signalements: p.signalements.filter((s) => s.parcours !== id),
-          }));
-          setEtats((e) => ({ ...e, [id]: { statut: 'ok', cache: Boolean(meta.cache) } }));
-        } catch (e) {
-          setEtats((x) => ({ ...x, [id]: { statut: 'erreur', message: e.message } }));
-        }
-      })
-    );
-
-    const reussis = Object.keys(nouvelles);
-    if (!reussis.length) {
-      notifier('Aucune fiche n’a pu être générée. Le détail est indiqué sous le bouton de génération.', 'erreur');
-      return;
+    if (!cibles.length || enCours) return;
+    setEnCours(true);
+    setEtapes({});
+    setRelecture({ statut: 'chargement' });
+    try {
+      const r = await lancerDemarche({
+        projet: actuel,
+        cibles,
+        mode: actuel.mode,
+        reutiliserAnalyse: Boolean(seulement || reutiliserAnalyse) && Boolean(actuel.analyse),
+        forcer: Boolean(seulement || reutiliserAnalyse),
+        onEtape: (id, e) => setEtapes((x) => ({ ...x, [id]: e })),
+      });
+      const reussis = Object.keys(r.fiches);
+      if (!reussis.length) {
+        setRelecture({ statut: 'inactive' });
+        notifier('Aucune fiche n’a pu être rédigée. Le détail figure sous le bouton de génération.', 'erreur');
+        return;
+      }
+      majProjet((p) => ({
+        ...p,
+        analyse: r.analyse,
+        fiches: { ...p.fiches, ...r.fiches },
+        critique: r.critique,
+        journal: r.journal,
+        meta: { ...p.meta, ...Object.fromEntries(reussis.map((id) => [id, { ...(r.metas?.[id] ?? {}), cache: Boolean(r.depuisCache) }])) },
+        signalements: [...p.signalements.filter((s) => !reussis.includes(s.parcours)), ...r.signalements],
+      }));
+      setRelecture({ statut: 'ok', ...r.relecture });
+      if (!seulement) setOnglet(reussis[0]);
+      notifier(
+        r.depuisCache ? 'Fiches reprises d’une démarche identique déjà menée.' : 'Fiches prêtes : relisez les points à vérifier avant d’imprimer.',
+        'ok'
+      );
+    } catch (e) {
+      setRelecture({ statut: 'erreur', message: e.message });
+      notifier(e.message, 'erreur');
+    } finally {
+      setEnCours(false);
     }
-    if (!seulement) setOnglet(reussis[0]);
-    relire({ ...actuel.fiches, ...nouvelles }, reussis);
   };
 
   // ------------------------------------------------------------------
@@ -268,7 +236,7 @@ export default function Creer() {
     if (!window.confirm('Commencer de nouvelles fiches ? Les modifications non enregistrées seront perdues.')) return;
     effacerBrouillon();
     setProjet(projetVide());
-    setEtats({});
+    setEtapes({});
     setRelecture({ statut: 'inactive' });
     setOnglet(null);
     router.replace('/', undefined, { shallow: true });
@@ -282,6 +250,9 @@ export default function Creer() {
       lecon: LECON_EXEMPLE,
       parcours: { ...p.parcours, accessible: { ...p.parcours.accessible, actif: true } },
       fiches: Object.fromEntries(Object.entries(FICHES_DEMO).map(([k, f]) => [k, preparerFiche(f)])),
+      analyse: ANALYSE_DEMO,
+      critique: CRITIQUE_DEMO,
+      journal: JOURNAL_DEMO,
       meta: { soutien: { demo: true }, defi: { demo: true }, accessible: { demo: true } },
       signalements: [],
     }));
@@ -318,7 +289,7 @@ export default function Creer() {
       </Head>
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[390px_minmax(0,1fr)]">
-        <PanneauReglages projet={projet} majProjet={majProjet} onGenerer={() => generer()} enCours={enCours} etats={etats} />
+        <PanneauReglages projet={projet} majProjet={majProjet} onGenerer={() => generer()} enCours={enCours} etapes={etapes} />
 
         <section aria-label="Fiches générées" className="min-w-0">
           {onglets.length === 0 ? (
@@ -370,6 +341,20 @@ export default function Creer() {
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={ongletActif === 'analyse'}
+                  className="onglet"
+                  onClick={() => setOnglet('analyse')}
+                >
+                  Analyse et démarche
+                  {projet.critique && (
+                    <span className={`pastille ${projet.critique.parcours.some((p) => p.verdict === 'a_reviser' && !projet.critique.revises?.includes(p.parcours)) ? 'pastille--attention' : 'pastille--ok'}`}>
+                      critique faite
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={ongletActif === 'verification'}
                   className="onglet"
                   onClick={() => setOnglet('verification')}
@@ -381,12 +366,19 @@ export default function Creer() {
                 </button>
               </div>
 
-              {ongletActif === 'verification' ? (
+              {ongletActif === 'analyse' ? (
+                <PanneauAnalyse
+                  projet={projet}
+                  majProjet={majProjet}
+                  enCours={enCours}
+                  onRediger={() => generer({ reutiliserAnalyse: true })}
+                />
+              ) : ongletActif === 'verification' ? (
                 <PanneauVerification
                   projet={projet}
                   controles={controles}
                   relecture={relecture}
-                  onRelire={() => relire(projet.fiches, onglets.map((p) => p.id))}
+                  onRelire={() => relire(onglets.map((p) => p.id))}
                   onAppliquer={appliquer}
                   onIgnorer={ignorer}
                   onVoir={voir}
@@ -404,8 +396,8 @@ export default function Creer() {
                         className="ml-auto"
                         taille="petit"
                         icone={RefreshCw}
-                        chargement={etats[pActif.id]?.statut === 'chargement'}
-                        onClick={() => generer(pActif.id)}
+                        chargement={enCours}
+                        onClick={() => generer({ seulement: pActif.id })}
                       >
                         Régénérer ce parcours
                       </Bouton>

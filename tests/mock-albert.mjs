@@ -1,6 +1,6 @@
 // Faux service utilisé uniquement par les tests : aucun quota Albert consommé.
 import { createServer } from 'node:http';
-import { FICHES_DEMO } from '../src/lib/exemple.js';
+import { FICHES_DEMO, ANALYSE_DEMO, CRITIQUE_DEMO } from '../src/lib/exemple.js';
 
 createServer(async (req, res) => {
   let texte = '';
@@ -11,8 +11,21 @@ createServer(async (req, res) => {
     return;
   }
   const photo = body.messages?.some((m) => Array.isArray(m.content));
-  const contenu = photo ? 'Complète : les chats …… dans le jardin.'
-    : JSON.stringify(body.model.includes('ministral') ? { signalements: [] } : FICHES_DEMO.soutien);
+  const nom = body.response_format?.json_schema?.name;
+  const prompt = body.messages?.find((m) => m.role === 'user')?.content ?? '';
+  let objet;
+  if (nom === 'analyse_didactique') objet = ANALYSE_DEMO;
+  else if (nom === 'critique_pedagogique') {
+    objet = structuredClone(CRITIQUE_DEMO);
+    // La route doit créer un problème bloquant puis réviser ce parcours.
+    objet.parcours.find((p) => p.parcours === 'defi').items[0].reponse_juste = false;
+  } else if (nom === 'relecture') objet = { signalements: [] };
+  else {
+    const parcours = /PARCOURS (?:À RÉDIGER : )?DÉFI/.test(prompt) ? 'defi'
+      : /PARCOURS (?:À RÉDIGER : )?ACCESSIBLE/.test(prompt) ? 'accessible' : 'soutien';
+    objet = { ...FICHES_DEMO[parcours], raisonnement: nom === 'fiche_revisee' ? 'La réponse signalée a été corrigée.' : 'Vérifications pédagogiques de test.' };
+  }
+  const contenu = photo ? 'Complète : les chats …… dans le jardin.' : JSON.stringify(objet);
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ choices: [{ message: { content: contenu }, finish_reason: 'stop' }], model: body.model }));
 }).listen(3101, '::');

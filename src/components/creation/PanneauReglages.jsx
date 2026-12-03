@@ -1,6 +1,6 @@
 // Colonne de gauche : exercice de départ, notion, réglage des parcours.
 import { useRef, useState } from 'react';
-import { Camera, LoaderCircle, PenLine, RotateCcw } from 'lucide-react';
+import { Camera, CircleCheck, CircleDashed, CircleMinus, LoaderCircle, PenLine, RotateCcw, TriangleAlert } from 'lucide-react';
 import { Alerte, Bouton, Champ, Segment } from '../ui';
 import { SymboleParcours } from '../fiche/Pictogrammes';
 import { BLOOM, ETAYAGES, NIVEAUX, NOTIONS, PARCOURS, bloomParId } from '@/lib/pedagogie';
@@ -8,6 +8,7 @@ import { incoherencesReglages } from '@/lib/controles';
 import { appelerApi, compresserImage } from '@/lib/client';
 import { notifier } from '@/lib/notifier';
 import { EXERCICE_EXEMPLE, LECON_EXEMPLE, NOTION_EXEMPLE } from '@/lib/exemple';
+import { ETAPES, MODES } from '@/lib/demarche';
 
 const COULEURS = { soutien: 'text-soutien', defi: 'text-defi', accessible: 'text-accessible' };
 
@@ -95,12 +96,15 @@ function ReglageParcours({ parcours, reglage, onChange }) {
   );
 }
 
-export default function PanneauReglages({ projet, majProjet, onGenerer, enCours, etats }) {
+export default function PanneauReglages({ projet, majProjet, onGenerer, enCours, etapes }) {
   const fichier = useRef(null);
   const [ocr, setOcr] = useState(false);
   const incoherences = incoherencesReglages(projet.parcours);
   const aucunActif = !PARCOURS.some((p) => projet.parcours[p.id].actif);
   const sourceTropCourte = projet.source.trim().length < 10;
+  const etapesPrevues = ETAPES.filter((e) => MODES[projet.mode ?? 'approfondie'].etapes.includes(e.id));
+  const indexCourant = etapesPrevues.findIndex((e) => etapes[e.id]?.statut === 'en_cours');
+  const etapeCourante = indexCourant >= 0 ? { ...etapesPrevues[indexCourant], numero: indexCourant + 1 } : null;
 
   const importerPhoto = async (e) => {
     const f = e.target.files?.[0];
@@ -224,6 +228,17 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
       </Etape>
 
       <div className="sticky bottom-0 border-t border-filet bg-white/95 px-5 py-4 backdrop-blur">
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="champ__label mb-0">Démarche</span>
+          <Segment
+            nom="mode"
+            libelle="Démarche de génération"
+            valeur={projet.mode ?? 'approfondie'}
+            onChange={(v) => majProjet((p) => ({ ...p, mode: v }))}
+            options={Object.entries(MODES).map(([id, m]) => ({ valeur: id, libelle: m.nom, titre: m.aide }))}
+          />
+          <span className="w-full text-[0.8rem] text-gris">{MODES[projet.mode ?? 'approfondie'].aide}</span>
+        </div>
         <Bouton
           type="submit"
           variante="principal"
@@ -234,27 +249,37 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
         >
           {enCours ? 'Génération en cours…' : 'Générer les fiches'}
         </Bouton>
-        {Object.keys(etats).length > 0 && (
-          <ul className="mt-3 grid gap-1 text-[0.84rem]" aria-live="polite">
-            {PARCOURS.filter((p) => etats[p.id]).map((p) => {
-              const e = etats[p.id];
+        {etapeCourante && (
+          <p className="mt-2 flex items-center gap-1.5 text-[0.84rem] text-gris" aria-live="polite">
+            <LoaderCircle className="tourne h-3.5 w-3.5 text-bleu" aria-hidden />
+            Étape {etapeCourante.numero} sur {etapesPrevues.length} : {etapeCourante.nom.toLowerCase()}
+          </p>
+        )}
+      </div>
+      {Object.keys(etapes).length > 0 && (
+        <div className="border-t border-filet px-5 py-4">
+          <ol className="grid gap-1.5 text-[0.84rem]">
+            {ETAPES.filter((e) => MODES[projet.mode]?.etapes.includes(e.id) || etapes[e.id]).map((etape) => {
+              const e = etapes[etape.id];
               return (
-                <li key={p.id} className="flex items-center gap-2">
-                  <SymboleParcours forme={p.symbole} className={`h-2.5 w-2.5 ${COULEURS[p.id]}`} />
-                  <span className="font-semibold">{p.nom}</span>
-                  {e.statut === 'chargement' && (
-                    <span className="flex items-center gap-1 text-gris">
-                      <LoaderCircle className="tourne h-3.5 w-3.5" aria-hidden /> rédaction par Albert
-                    </span>
-                  )}
-                  {e.statut === 'ok' && <span className="text-ok">{e.cache ? 'reprise du cache' : 'prête'}</span>}
-                  {e.statut === 'erreur' && <span className="text-erreur">{e.message}</span>}
+                <li key={etape.id} className="grid grid-cols-[1rem_1fr] gap-2">
+                  <span className="mt-0.5">
+                    {!e && <CircleDashed className="h-3.5 w-3.5 text-gris-clair" aria-hidden />}
+                    {e?.statut === 'en_cours' && <LoaderCircle className="tourne h-3.5 w-3.5 text-bleu" aria-hidden />}
+                    {e?.statut === 'ok' && <CircleCheck className="h-3.5 w-3.5 text-ok" aria-hidden />}
+                    {e?.statut === 'erreur' && <TriangleAlert className="h-3.5 w-3.5 text-attention" aria-hidden />}
+                    {e?.statut === 'saute' && <CircleMinus className="h-3.5 w-3.5 text-gris" aria-hidden />}
+                  </span>
+                  <span>
+                    <span className={`font-semibold ${!e ? 'text-gris' : ''}`}>{etape.nom}</span>
+                    {e?.detail && <span className="block text-gris">{e.detail}</span>}
+                  </span>
                 </li>
               );
             })}
-          </ul>
-        )}
-      </div>
+          </ol>
+        </div>
+      )}
     </form>
   );
 }

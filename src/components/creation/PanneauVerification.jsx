@@ -13,7 +13,7 @@ const TYPES = {
   consigne: 'Consigne',
   niveau: 'Niveau de langue',
 };
-const SOURCES = { albert: 'Relecture Albert', grammalecte: 'Grammalecte' };
+const SOURCES = { verification: 'Vérification des réponses', orthographe: 'Relecture orthographique', albert: 'Relecture Albert', grammalecte: 'Grammalecte' };
 
 export function peutAppliquer(projet, s) {
   if (!s.extrait || !s.suggestion) return false;
@@ -33,7 +33,7 @@ export default function PanneauVerification({ projet, controles, relecture, onRe
           <div>
             <h2 className="text-[1.05rem] font-bold">Relecture</h2>
             <p className="text-[0.86rem] text-gris">
-              Un second modèle relit les fiches sans les modifier. Vous décidez de chaque correction.
+              Deux modèles relisent les fiches sans les modifier : l’un vérifie les réponses, l’autre l’orthographe. Vous décidez de chaque correction.
             </p>
           </div>
           <Bouton taille="petit" icone={RefreshCw} chargement={relecture.statut === 'chargement'} onClick={onRelire}>
@@ -42,8 +42,15 @@ export default function PanneauVerification({ projet, controles, relecture, onRe
         </div>
         {relecture.statut === 'ok' && (
           <p className="mt-3 text-[0.84rem] text-gris">
-            Dernière relecture : {relecture.sources?.albert ? 'modèle Albert' : 'modèle Albert indisponible'}
-            {relecture.sources?.grammalecte ? ' et Grammalecte' : ''}. {traites > 0 && `${traites} point(s) déjà traité(s).`}
+            Dernière relecture :{' '}
+            {[
+              relecture.sources?.verification && 'vérification des réponses',
+              relecture.sources?.orthographe && 'orthographe',
+              relecture.sources?.grammalecte && 'Grammalecte',
+            ]
+              .filter(Boolean)
+              .join(', ') || 'aucune source disponible'}
+            . {traites > 0 && `${traites} point(s) déjà traité(s).`}
           </p>
         )}
         {relecture.avertissements?.map((a) => (

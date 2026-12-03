@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatJSON, extraireJSON } from '../src/lib/albert.js';
+import { chatJSON, extraireJSON, objetsJSON } from '../src/lib/albert.js';
 import { FicheSchema, FICHE_JSON_SCHEMA } from '../src/lib/schemas.js';
 import { FICHES_DEMO } from '../src/lib/exemple.js';
 
@@ -24,6 +24,47 @@ test('Albert : formats de repli, réparation et validation de la réponse', asyn
     assert.equal(appels[0].response_format.type, 'json_schema');
     assert.equal(appels[1].response_format.type, 'json_object');
     assert.equal(appels[2].messages.at(-1).role, 'user');
+  } finally { globalThis.fetch = initial; }
+});
+
+test('les objets JSON sont extraits sans confondre brouillon, chaînes et réponse finale', () => {
+  const texte = '<think>{"secret":"brouillon"}</think> {"essai":1}\n```json\n{"titre":"une accolade } et un mot \\\"cité\\\""}\n```';
+  assert.equal(objetsJSON(texte).length, 2);
+  assert.deepEqual(extraireJSON(texte), { titre: 'une accolade } et un mot "cité"' });
+});
+
+test('les replis partagent le budget maximal de la route', async () => {
+  const initial = globalThis.fetch;
+  const horloge = Date.now;
+  let temps = 1000;
+  let appels = 0;
+  Date.now = () => temps;
+  globalThis.fetch = async () => { appels++; temps += 60; return new Response('{}', { status: 422 }); };
+  try {
+    await assert.rejects(chatJSON({ modele: 'modele-test-budget', systeme: '', utilisateur: '', schema: FicheSchema,
+      jsonSchema: FICHE_JSON_SCHEMA, cle: 'cle-de-test', timeoutMs: 100, budgetMs: 100 }), (e) => e.status === 504);
+    assert.equal(appels, 2);
+  } finally { globalThis.fetch = initial; Date.now = horloge; }
+});
+
+test('les paramètres de réflexion refusés sont retirés sans abandonner la validation', async () => {
+  const initial = globalThis.fetch;
+  const bodies = [];
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    bodies.push(body);
+    if (body.reasoning_effort) return new Response('{}', { status: 400 });
+    return Response.json({ choices: [{ message: { content: JSON.stringify(FICHES_DEMO.soutien) } }] });
+  };
+  try {
+    const demande = { modele: 'gpt-oss-test-repli', systeme: '', utilisateur: '', schema: FicheSchema,
+      jsonSchema: FICHE_JSON_SCHEMA, cle: 'cle-de-test', effort: 'high' };
+    const r = await chatJSON(demande);
+    assert.equal(r.reflexion, false);
+    assert.equal(bodies.length, 4);
+    await chatJSON(demande);
+    assert.equal(bodies.length, 5);
+    assert.equal(bodies.at(-1).reasoning_effort, undefined);
   } finally { globalThis.fetch = initial; }
 });
 

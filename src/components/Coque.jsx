@@ -171,7 +171,8 @@ export default function Coque({ children, apres }) {
             <span>Génération : Albert API, l’IA de l’État hébergée en France.</span>
             {etat?.modeles && (
               <span>
-                Modèles : {etat.modeles.generation} pour la rédaction, {etat.modeles.relecture} pour la relecture.
+                Modèles : {etat.modeles.raisonnement} pour l’analyse et la critique, {etat.modeles.generation} pour la
+                rédaction, {etat.modeles.relecture} pour l’orthographe.
               </span>
             )}
             <span>Vos fiches sont enregistrées dans ce navigateur uniquement.</span>

@@ -152,6 +152,11 @@ export default function EditeurFiche({ fiche, parcours: p, onChange, signales = 
                     ))}
                   </select>
                 </label>
+                {item.bloom_verifie && Number(item.bloom_verifie) !== Number(item.bloom) && (
+                  <span className="pastille pastille--attention" title="Niveau estimé par la critique croisée">
+                    estimé : {BLOOM.find((x) => x.id === Number(item.bloom_verifie))?.nom}
+                  </span>
+                )}
                 <div className="ml-auto flex">
                   <BoutonIcone icone={ArrowUp} libelle="Monter l’item" disabled={n === 0} onClick={() => maj('items', deplacer(fiche.items, n, -1))} />
                   <BoutonIcone icone={ArrowDown} libelle="Descendre l’item" disabled={n === fiche.items.length - 1} onClick={() => maj('items', deplacer(fiche.items, n, 1))} />

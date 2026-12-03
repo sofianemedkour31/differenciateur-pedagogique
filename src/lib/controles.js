@@ -28,6 +28,13 @@ export function controlerProjet(projet, debordements = {}) {
       ajouter(p, `Aucun item du parcours ${nom} ne demande d'appliquer la règle : ajoutez-en au moins un.`);
     }
     fiche.items.forEach((it, n) => {
+      if (it.bloom_verifie && Number(it.bloom_verifie) < Number(it.bloom)) {
+        ajouter(
+          p,
+          `Item ${n + 1} : niveau de Bloom déclaré ${it.bloom}, mais la critique l'estime à ${it.bloom_verifie} d'après ce que l'élève fait réellement.`,
+          cleChamp({ p, c: 'items', uid: it.uid, k: 'enonce' })
+        );
+      }
       if (!it.reponse?.trim()) {
         ajouter(p, `Item ${n + 1} : la réponse attendue manque (elle sert au corrigé).`, cleChamp({ p, c: 'items', uid: it.uid, k: 'reponse' }));
       } else {
