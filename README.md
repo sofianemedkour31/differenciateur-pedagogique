@@ -39,7 +39,7 @@ Le seul code côté serveur est un **relais sans mémoire** (`src/pages/api/`). 
 
 ## Installation
 
-Prérequis : Node.js 22.15 ou plus récent (Node.js 24 LTS recommandé).
+Prérequis : Node.js 24 LTS, également utilisée sur Vercel.
 
 ```bash
 npm ci
