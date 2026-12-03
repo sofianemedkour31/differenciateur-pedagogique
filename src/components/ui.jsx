@@ -98,7 +98,16 @@ export function Dialogue({ titre, onFermer, children, pied, largeur = 'max-w-lg'
   useEffect(() => {
     const precedent = document.activeElement;
     ref.current?.querySelector('input, select, textarea, button')?.focus();
-    const touche = (e) => e.key === 'Escape' && onFermer();
+    const touche = (e) => {
+      if (e.key === 'Escape') onFermer();
+      if (e.key !== 'Tab') return;
+      const elements = Array.from(ref.current?.querySelectorAll('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), a[href], [tabindex="0"]') ?? [])
+        .filter((el) => el.offsetParent !== null);
+      const premier = elements[0];
+      const dernier = elements.at(-1);
+      if (e.shiftKey && document.activeElement === premier) { e.preventDefault(); dernier?.focus(); }
+      else if (!e.shiftKey && document.activeElement === dernier) { e.preventDefault(); premier?.focus(); }
+    };
     document.addEventListener('keydown', touche);
     return () => {
       document.removeEventListener('keydown', touche);
@@ -112,13 +121,13 @@ export function Dialogue({ titre, onFermer, children, pied, largeur = 'max-w-lg'
         role="dialog"
         aria-modal="true"
         aria-label={titre}
-        className={`panneau w-full ${largeur} max-h-[90vh] overflow-auto shadow-xl`}
+        className={`panneau flex max-h-[90dvh] w-full ${largeur} flex-col overflow-hidden shadow-xl`}
       >
-        <div className="border-b border-filet px-5 py-4">
+        <div className="shrink-0 border-b border-filet px-5 py-4">
           <h2 className="text-lg font-bold">{titre}</h2>
         </div>
-        <div className="px-5 py-4">{children}</div>
-        {pied && <div className="flex flex-wrap justify-end gap-2 border-t border-filet px-5 py-3">{pied}</div>}
+        <div className="min-h-0 overflow-y-auto px-5 py-4">{children}</div>
+        {pied && <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-filet px-5 py-3">{pied}</div>}
       </div>
     </div>
   );

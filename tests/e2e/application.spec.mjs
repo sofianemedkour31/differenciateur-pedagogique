@@ -126,7 +126,7 @@ test('démarche approfondie : cinq étapes, cache, analyse modifiée et OCR via 
   await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
   await expect(page.getByRole('textbox', { name: 'Règle', exact: true })).toHaveValue('La règle modifiée pour la classe est conservée.');
   const ocr = page.waitForResponse((r) => r.url().endsWith('/api/ocr') && r.status() === 200);
-  await page.locator('input[type=file]').setInputFiles({ name: 'exercice.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH0sAAAAASUVORK5CYII=', 'base64') });
+  await page.locator('input[accept="image/*"]').setInputFiles({ name: 'exercice.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH0sAAAAASUVORK5CYII=', 'base64') });
   await ocr;
   await expect(page.getByLabel('Collez l’exercice tel que vous le donnez à la classe')).toHaveValue('Complète : les chats …… dans le jardin.');
 });

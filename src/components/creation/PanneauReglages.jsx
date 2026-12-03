@@ -1,6 +1,7 @@
 // Colonne de gauche : exercice de départ, notion, réglage des parcours.
-import { useRef, useState } from 'react';
-import { Camera, CircleCheck, CircleDashed, CircleMinus, LoaderCircle, PenLine, RotateCcw, TriangleAlert } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { Camera, CircleCheck, CircleDashed, CircleMinus, FileUp, LoaderCircle, PenLine, RotateCcw, TriangleAlert } from 'lucide-react';
 import { Alerte, Bouton, Champ, Segment } from '../ui';
 import { SymboleParcours } from '../fiche/Pictogrammes';
 import { BLOOM, ETAYAGES, NIVEAUX, NOTIONS, PARCOURS, bloomParId } from '@/lib/pedagogie';
@@ -11,6 +12,7 @@ import { EXERCICE_EXEMPLE, LECON_EXEMPLE, NOTION_EXEMPLE } from '@/lib/exemple';
 import { ETAPES, MODES } from '@/lib/demarche';
 
 const COULEURS = { soutien: 'text-soutien', defi: 'text-defi', accessible: 'text-accessible' };
+const ImportPDF = dynamic(() => import('./ImportPDF'), { ssr: false });
 
 function Etape({ numero, titre, children }) {
   return (
@@ -98,6 +100,9 @@ function ReglageParcours({ parcours, reglage, onChange }) {
 
 export default function PanneauReglages({ projet, majProjet, onGenerer, enCours, etapes }) {
   const fichier = useRef(null);
+  const fichierPDF = useRef(null);
+  const [pdf, setPdf] = useState(null);
+  const fermerPDF = useCallback(() => setPdf(null), []);
   const [ocr, setOcr] = useState(false);
   const incoherences = incoherencesReglages(projet.parcours);
   const aucunActif = !PARCOURS.some((p) => projet.parcours[p.id].actif);
@@ -148,6 +153,9 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
           <Bouton taille="petit" icone={Camera} chargement={ocr} onClick={() => fichier.current?.click()}>
             {ocr ? 'Lecture de la photo…' : 'Importer une photo'}
           </Bouton>
+          <input ref={fichierPDF} type="file" accept="application/pdf,.pdf" className="sr-only" tabIndex={-1} aria-label="Choisir un PDF"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setPdf(f); }} />
+          <Bouton taille="petit" icone={FileUp} disabled={ocr || enCours} onClick={() => fichierPDF.current?.click()}>Importer un PDF</Bouton>
           <Bouton
             taille="petit"
             variante="discret"
@@ -280,6 +288,11 @@ export default function PanneauReglages({ projet, majProjet, onGenerer, enCours,
           </ol>
         </div>
       )}
+      {pdf && <ImportPDF fichier={pdf} onFermer={fermerPDF} onTexte={(texte) => {
+        majProjet((p) => ({ ...p, source: texte }));
+        fermerPDF();
+        notifier('Exercice du PDF importé. Relisez le texte avant de générer.', 'ok');
+      }} />}
     </form>
   );
 }

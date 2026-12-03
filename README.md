@@ -1,4 +1,4 @@
-# Différenciateur pédagogique v4.1
+# Différenciateur pédagogique v4.2
 
 Fiches d’exercices différenciées au format A5, générées avec **Albert API** (l’IA de l’État) à partir d’un exercice d’étude de la langue.
 
@@ -6,7 +6,19 @@ Fiches d’exercices différenciées au format A5, générées avec **Albert API
 - Tout reste modifiable : titre, objectif, rappel, exemple résolu, étapes de consigne avec pictogramme, items (énoncé, réponse, coup de pouce, niveau), production écrite sur lignes Seyès, critères de réussite.
 - Une démarche réflexive en cinq étapes (voir plus bas) : analyse, rédaction, critique croisée, révision, relecture. Des contrôles sans IA s’y ajoutent : dépassement de la page A5, réponse manquante, item d’application absent, consignes FALC trop longues, écart entre le niveau de Bloom déclaré et le niveau estimé. Vous appliquez ou ignorez chaque point signalé.
 - Impression en A5, ou deux A5 sur une feuille A4 paysage. Corrigés en option, sans fond coloré. Sur la fiche élève, le parcours peut être désigné par une forme (« Parcours rond ») plutôt que par « Soutien ».
-- Import d’un exercice papier par photo (OCR Albert).
+- Import d’un exercice papier par photo (OCR Albert), ou depuis un PDF avec choix de la page et cadrage de l’exercice.
+
+## Importer un exercice depuis un PDF
+
+1. Dans « Exercice de départ », cliquez sur « Importer un PDF » et choisissez un document (30 Mo maximum).
+2. Sélectionnez sa page avec le sélecteur ou les boutons précédent/suivant.
+3. Cliquez sur « Cadrer l’exercice », puis tracez un rectangle autour de la consigne et des questions, avec la souris ou le doigt.
+4. Déplacez le cadre ou ajustez ses coins. L’aperçu « Exercice cadré » montre ce qui sera envoyé. Les flèches du clavier déplacent le cadre ; Maj + flèches le redimensionne.
+5. Cliquez sur « Lire l’exercice cadré ». Le texte reconnu remplace l’exercice de départ ; relisez-le avant de générer les parcours.
+
+Le PDF est affiché localement avec PDF.js, y compris les documents scannés. Seule l’image de la zone sélectionnée est transmise à l’OCR Albert. Les PDF protégés par mot de passe doivent être déverrouillés avant l’import. Vous pouvez annuler l’import sans modifier le texte en cours.
+
+Les fichiers du lecteur PDF (worker, polices et décodeurs) sont préparés automatiquement par `npm ci` via `scripts/prepare-pdfjs.mjs`, et servis depuis l’application. Aucun CDN externe n’est utilisé. Après une installation avec `--ignore-scripts`, lancez `npm run postinstall` avant de démarrer ou de compiler.
 
 ## La démarche réflexive
 

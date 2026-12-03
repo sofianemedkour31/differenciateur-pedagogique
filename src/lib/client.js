@@ -8,7 +8,7 @@ export class ErreurAppel extends Error {
   }
 }
 
-export async function appelerApi(url, { method = 'GET', body, timeoutMs = 130000 } = {}) {
+export async function appelerApi(url, { method = 'GET', body, timeoutMs = 130000, signal } = {}) {
   const controleur = new AbortController();
   const minuteur = setTimeout(() => controleur.abort(), timeoutMs);
   let reponse;
@@ -21,11 +21,11 @@ export async function appelerApi(url, { method = 'GET', body, timeoutMs = 130000
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
-      signal: controleur.signal,
+      signal: signal ? AbortSignal.any([signal, controleur.signal]) : controleur.signal,
     });
   } catch (e) {
     throw new ErreurAppel(
-      e.name === 'AbortError' ? 'Le serveur met trop de temps à répondre.' : 'Connexion au serveur impossible.',
+      signal?.aborted ? 'Requête annulée.' : e.name === 'AbortError' ? 'Le serveur met trop de temps à répondre.' : 'Connexion au serveur impossible.',
       0
     );
   } finally {
