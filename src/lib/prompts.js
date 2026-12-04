@@ -2,7 +2,7 @@
 // Modifier ici pour ajuster la démarche pédagogique et didactique.
 import { ACTION_IDS, ACTIONS, PARCOURS, TACHE_IDS, TACHES, parcoursParId } from './pedagogie';
 
-export const VERSION_PROMPTS = 'v5.0-integre';
+export const VERSION_PROMPTS = 'v5.1-reprise';
 
 const bloc = (titre, contenu) => `${titre}\n"""\n${contenu}\n"""`;
 
@@ -106,6 +106,36 @@ TA MISSION
 5. « erreurs » : 3 à 6 erreurs typiques d'élèves sur cet objectif. Pour chacune : un exemple d'erreur réelle, ce qu'elle révèle de la compréhension de l'élève, une remédiation concrète, et le parcours qui convient à l'élève qui la commet.
 6. « corpus » : 6 à 8 exemples dont la réponse est certaine, tous dans le périmètre : des mots fréquents et des mots plus rares, des cas réguliers, les exceptions retenues, quelques pièges. « entree » est ce que l'élève reçoit, « sortie » la réponse juste. En cas de doute, écarte l'exemple.
 7. « plans » : pour chaque parcours demandé, décline ses variables didactiques pour cette notion précise (contexte, exceptions, tâche, étayage) et résume son intention. La tâche reste celle de l'exercice de départ, rendue plus accessible (Consolider) ou plus exigeante (Approfondir).
+
+${REGLES_LANGUE(d.niveau)}`;
+}
+
+/** Répartit l'analyse sans supprimer de critère didactique ni de vérification. */
+export function utilisateurAnalysePartielle(d) {
+  const mission = d.portee === 'fond'
+    ? `Établis seulement le fond didactique :
+- objectif_eleve : reformule fidèlement l'objectif pour l'élève, sans l'élargir ;
+- regle : règle exacte pour ce niveau, formulations de la leçon conservées ;
+- exceptions et prerequis : seulement ceux du niveau et du périmètre ;
+- hors_perimetre : exclusions de l'enseignant et notions voisines qui feraient dériver ;
+- erreurs : 3 à 6 erreurs typiques, chacune avec exemple, ce qu'elle révèle, remédiation concrète et parcours pertinent ;
+- vigilance : points à surveiller.
+Le corpus et les plans seront traités séparément ; ne les produis pas ici.`
+    : d.portee === 'corpus'
+      ? `Établis seulement le corpus : 6 à 8 exemples dont les réponses sont refaites et vérifiées. Varie cas réguliers, exceptions autorisées et pièges pertinents, mots fréquents et plus rares. Pour chaque entrée, donne sortie, cas, frequence et remarque utile. En cas de doute, écarte l'exemple. Appuie-toi strictement sur la règle déjà établie. Ne réécris ni règle ni plans.`
+      : `Établis seulement le plan du parcours demandé (${d.parcours.map((r) => decrireParcours(r)).join(' ; ')}), une seule entrée dans plans. Décline contexte, exceptions, tâche, étayage et intention à partir de la règle et du corpus validés. Garde le même objectif et le même périmètre, et la tâche de départ rendue plus accessible ou plus exigeante.`;
+  return `${CONTEXTE(d)}
+
+${PRINCIPES}
+
+PARCOURS ET VARIABLES DIDACTIQUES DE RÉFÉRENCE
+${TABLEAU_PARCOURS}
+
+${d.analyse ? bloc('RÉFÉRENCE VALIDÉE À CONSERVER', analyseEnTexte(d.analyse)) : ''}
+
+MISSION DE CET APPEL
+${mission}
+Réfléchis soigneusement ; retourne uniquement les champs du schéma demandé, avec des vérifications écrites synthétiques dans raisonnement.
 
 ${REGLES_LANGUE(d.niveau)}`;
 }
@@ -322,6 +352,17 @@ TA MISSION
 Corrige tous les problèmes bloquants et importants, et les mineurs s'ils se corrigent simplement. Ne modifie pas ce qui est correct. Garde l'objectif.
 Dans « raisonnement », traite chaque problème : ce que tu changes et pourquoi. Si un problème te paraît infondé, explique-le et garde la version actuelle. Vérifie ensuite chaque réponse attendue.
 Renvoie la fiche complète, au même format (raisonnement, titre, objectif, rappel, exemple, consigne, items, production, plus_loin, reprise, criteres).`;
+}
+
+export function utilisateurRevisionPartielle(d) {
+  const mission = d.portee === 'cadre'
+    ? 'Corrige seulement le cadre de la fiche : titre, objectif, rappel, exemple, consigne, production, passerelles et critères. Les items sont fournis pour comprendre la fiche mais NE DOIVENT PAS être renvoyés ni réécrits dans cet appel. Ils seront vérifiés et corrigés séparément. Traite tous les problèmes de cadre ; conserve les éléments corrects.'
+    : `Vérifie et corrige seulement les items numéros ${d.numeros.join(', ')} au regard de la fiche et de tous les problèmes signalés. Pour chacun, refais la réponse et vérifie l'alignement, le périmètre et les variables didactiques. Conserve le texte si l'item est déjà correct. Retourne exactement ces numéros dans items, avec enonce, reponse, coup_de_pouce et tache. Ne renvoie aucun autre champ de fiche.`;
+  return `${utilisateurRevision(d).split('\nTA MISSION\n')[0]}
+
+PÉRIMÈTRE PRIORITAIRE DE CET APPEL
+${mission}
+Le contrôle complet sera assemblé à partir de toutes les sous-étapes. Garde la même exigence de réflexion ; dans raisonnement, explique brièvement les corrections effectuées dans ce périmètre.`;
 }
 
 // ---------------------------------------------------------------------------

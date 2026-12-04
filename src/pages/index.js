@@ -83,7 +83,11 @@ export default function Creer() {
     if (!router.isReady) return;
     const id = router.query.id;
     try {
-      if (typeof id === 'string') setProjet(chargerFiche(id));
+      if (typeof id === 'string') {
+        const enregistre = chargerFiche(id);
+        const brouillon = lireBrouillon();
+        setProjet(brouillon?.id === id && (brouillon.majLe ?? '') > (enregistre.majLe ?? '') ? migrerProjet(brouillon) : enregistre);
+      }
       else {
         const brouillon = lireBrouillon();
         if (brouillon) setProjet(migrerProjet(brouillon));
@@ -137,7 +141,7 @@ export default function Creer() {
   // ------------------------------------------------------------------
   // Démarche complète, ou régénération d'un seul document
   // ------------------------------------------------------------------
-  const generer = async ({ seulement = null, reutiliserAnalyse = false, reprendreCritique = false } = {}) => {
+  const generer = async ({ seulement = null, reutiliserAnalyse = false, reprendreCritique = false, reprendreCorrection = false } = {}) => {
     const actuel = projetRef.current;
     if (enCours) return;
     setEnCours(true);
@@ -160,7 +164,7 @@ export default function Creer() {
       return;
     }
 
-    const cibles = seulement ? [seulement] : ['consolider', 'entrainer', 'approfondir'].filter((id) => actuel.parcours[id].actif && (!reprendreCritique || actuel.fiches[id]));
+    const cibles = seulement ? [seulement] : ['consolider', 'entrainer', 'approfondir'].filter((id) => actuel.parcours[id].actif && (!(reprendreCritique || reprendreCorrection) || actuel.fiches[id]));
     if (!cibles.length) {
       setEnCours(false);
       return;
@@ -171,11 +175,17 @@ export default function Creer() {
       const r = await lancerDemarche({
         projet: actuel,
         cibles,
-        mode: reprendreCritique ? 'approfondie' : actuel.mode,
-        reutiliserAnalyse: Boolean(seulement || reutiliserAnalyse || reprendreCritique) && Boolean(actuel.analyse),
-        reutiliserFiches: reprendreCritique,
-        forcer: Boolean(seulement || reutiliserAnalyse || reprendreCritique),
+        mode: reprendreCritique || reprendreCorrection ? 'approfondie' : actuel.mode,
+        reutiliserAnalyse: Boolean(seulement || reutiliserAnalyse || reprendreCritique || reprendreCorrection) && Boolean(actuel.analyse),
+        reutiliserFiches: reprendreCritique || reprendreCorrection,
+        reutiliserCritique: reprendreCorrection,
+        forcer: Boolean(seulement || reutiliserAnalyse || reprendreCritique || reprendreCorrection),
         onEtape: (id, e) => setEtapes((x) => ({ ...x, [id]: e })),
+        onResultat: (patch) => setProjet((p) => {
+          const suivant = { ...p, ...patch, fiches: { ...p.fiches, ...patch.fiches }, majLe: new Date().toISOString() };
+          ecrireBrouillon(suivant);
+          return suivant;
+        }),
       });
       const produits = Object.keys(r.fiches);
       if (!produits.length) {
@@ -193,7 +203,7 @@ export default function Creer() {
         signalements: [...p.signalements.filter((s) => !produits.includes(s.parcours)), ...r.signalements],
       }));
       setRelecture({ statut: 'ok', ...r.relecture });
-      if (reprendreCritique) setOnglet('analyse');
+      if (reprendreCritique || reprendreCorrection) setOnglet('analyse');
       else if (!seulement) setOnglet(produits.find((d) => d !== 'positionnement'));
       const incomplet = r.journal.some((e) => e.statut === 'erreur');
       notifier(
@@ -401,7 +411,7 @@ export default function Creer() {
               </div>
 
               {ongletActif === 'analyse' ? (
-                <PanneauAnalyse projet={projet} majProjet={majProjet} enCours={enCours} onRediger={() => generer({ reutiliserAnalyse: true })} onCritiquer={() => generer({ reprendreCritique: true })} />
+                <PanneauAnalyse projet={projet} majProjet={majProjet} enCours={enCours} onRediger={() => generer({ reutiliserAnalyse: true })} onCritiquer={() => generer({ reprendreCritique: true })} onCorriger={() => generer({ reprendreCorrection: true })} />
               ) : ongletActif === 'verification' ? (
                 <PanneauVerification
                   projet={projet}
@@ -433,13 +443,13 @@ export default function Creer() {
                     </div>
                     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[1500px]:grid-cols-[minmax(0,1fr)_minmax(0,560px)]">
                       <div className="order-2 min-w-0 min-[1500px]:order-1">
-                        <EditeurFiche
+                        <fieldset disabled={enCours} className="min-w-0"><EditeurFiche
                           fiche={projet.fiches[docActif.id]}
                           parcours={docActif.id}
                           onChange={majFiche(docActif.id)}
                           signales={signales}
                           onRemplacerItem={!enCours && docActif.id !== 'positionnement' ? remplacerItem(docActif.id) : null}
-                        />
+                        /></fieldset>
                       </div>
                       <div className="bureau order-1 min-w-0 p-3 sm:p-5 min-[1500px]:sticky min-[1500px]:top-4 min-[1500px]:order-2">
                         <div className="mx-auto max-w-[560px]">

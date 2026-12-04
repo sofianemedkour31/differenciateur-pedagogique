@@ -7,6 +7,8 @@ import { PARCOURS, infoDocument, parcoursParId } from './pedagogie';
 import { analyserCle, champsDeFiche, preparerFiche, uid } from './projet';
 import { referencesPour } from './stockage';
 import { examinerFiches } from './examen';
+import { analyserParEtapes, reviserParEtapes } from './preparation';
+import { FicheClient } from './schemas';
 
 export const ETAPES = [
   { id: 'analyse', nom: 'Analyse didactique', aide: 'Règle, exceptions, erreurs typiques, exemples vérifiés, plan de chaque parcours.' },
@@ -172,17 +174,19 @@ export async function regenererAnnexe(projet, docId) {
  * Lance la démarche pour les parcours « cibles ».
  * onEtape(id, { statut: 'en_cours' | 'ok' | 'erreur' | 'saute', detail, duree })
  */
-export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reutiliserAnalyse = false, reutiliserFiches = false, forcer = false, onEtape }) {
+export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reutiliserAnalyse = false, reutiliserFiches = false, reutiliserCritique = false, forcer = false, onEtape, onResultat }) {
   const etapes = MODES[mode]?.etapes ?? MODES.approfondie.etapes;
   const contexte = contexteDe(projet);
   const reglages = reglagesActifs(projet);
   const options = projet.options ?? {};
   const references = options.references !== false ? referencesPour(projet) : {};
   const avecPositionnement = !reutiliserFiches && options.positionnement !== false && cibles.length === reglages.length && reglages.length > 1;
+  const publier = (patch) => onResultat?.(structuredClone(patch));
   const journal = [];
   const signaler = (id, statut, detail = '', duree) => {
     const entree = { etape: id, statut, detail, duree };
-    if (statut !== 'en_cours') journal.push(entree);
+    if (statut !== 'en_cours') { journal.push(entree); publier({ journal: [...journal] }); }
+    else publier({ journal: [...journal, entree] });
     onEtape?.(id, entree);
   };
   const chrono = () => {
@@ -213,8 +217,9 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
     const t = chrono();
     signaler('analyse', 'en_cours', 'Cette étape peut prendre plusieurs minutes selon la disponibilité d’Albert.');
     try {
-      const data = await appelerApi('/api/analyser', { method: 'POST', body: { ...contexte, parcours: reglages }, timeoutMs: 300000 });
+      const data = await analyserParEtapes(contexte, reglages, (detail) => signaler('analyse', 'en_cours', detail));
       analyse = data.analyse;
+      publier({ analyse });
       signaler(
         'analyse',
         'ok',
@@ -226,8 +231,8 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
         signaler('analyse', 'erreur', e.message, t());
         throw e;
       }
-      analyse = null;
-      signaler('analyse', 'erreur', `${e.message} La rédaction continue sans analyse préalable.`, t());
+      signaler('analyse', 'erreur', `${e.message} Les sous-étapes validées sont conservées. Relancez pour reprendre l’analyse.`, t());
+      throw e;
     }
   }
 
@@ -251,6 +256,7 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
           });
           brutes[id] = data.fiche;
           metas[id] = { ...data.meta, reference: Boolean(references[id]) };
+          publier({ analyse, fiches: { [id]: preparerFiche(brutes[id]) }, critique: null });
         } catch (e) {
           erreurs[id] = e.message;
         }
@@ -259,6 +265,7 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
         positionner({ contexte, analyse, reglages })
           .then((test) => {
             brutes.positionnement = test;
+            publier({ fiches: { positionnement: preparerFiche(test) } });
           })
           .catch((e) => {
             erreurs.positionnement = e.message;
@@ -283,8 +290,18 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
 
   // 3. Critique croisée -----------------------------------------------------
   let critique = null;
-  let arretCritique = "";
-  if (etapes.includes('critique')) {
+  let arretAlbert = "";
+  const empreinteCritique = await cleCache({ contexte, reglages });
+  const empreinteFiche = (f) => cleCache({ fiche: FicheClient.parse(ficheBrute(f)) });
+  const empreintesCourantes = reutiliserCritique ? Object.fromEntries(await Promise.all(reglages.filter((r) => projet.fiches[r.type])
+    .map(async (r) => [r.type, await empreinteFiche(projet.fiches[r.type])]))) : {};
+  const reprendreControle = reutiliserCritique && projet.critique?.empreinte === empreinteCritique
+    && Object.entries(empreintesCourantes).every(([id, cle]) => projet.critique.empreintesFiches?.[id] === cle);
+  if (reprendreControle) {
+    critique = structuredClone(projet.critique);
+    const incomplet = critique.parcours.some((p) => p.statut === 'erreur') || (critique.parcours.length > 1 && critique.verification_progression === false);
+    signaler('critique', incomplet ? 'erreur' : 'ok', incomplet ? 'Critique partielle réutilisée ; les contrôles non aboutis restent à vérifier.' : 'Critique existante réutilisée pour reprendre les corrections interrompues.');
+  } else if (etapes.includes('critique')) {
     const t3 = chrono();
     signaler('critique', 'en_cours');
     const aExaminer = {};
@@ -294,8 +311,9 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
     try {
       const examen = await examinerFiches({ contexte, analyse, reglages: reglages.filter((r) => aExaminer[r.type]), fiches: aExaminer,
         onProgression: (detail) => signaler('critique', 'en_cours', detail) });
-      critique = examen.critique;
-      arretCritique = examen.arret;
+      critique = { ...examen.critique, empreinte: empreinteCritique, empreintesFiches: Object.fromEntries(await Promise.all(reglages.filter((r) => aExaminer[r.type]).map(async (r) => [r.type, await empreinteFiche(aExaminer[r.type])]))) };
+      publier({ critique });
+      arretAlbert = examen.arret;
       const nbItems = critique.parcours.reduce((n, p) => n + p.items.length, 0);
       const nbMal = critique.parcours.reduce((n, p) => n + p.aRemplacer.length, 0);
       const graves = critique.parcours.flatMap((p) => p.problemes).filter((x) => x.gravite !== 'mineur').length;
@@ -313,13 +331,14 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
   }
 
   // 4. Correction : remplacement ciblé ou révision complète ------------------
-  const remplaces = {};
-  const revises = [];
-  const comptesRendus = {};
+  const remplaces = reprendreControle ? { ...critique.remplaces } : {};
+  const revises = reprendreControle ? [...(critique.revises ?? [])] : [];
+  const comptesRendus = reprendreControle ? { ...critique.comptesRendus } : {};
   const alertes = {};
   const echecsCorrection = [];
-  if (etapes.includes('correction') && critique && !arretCritique) {
-    const aCorriger = critique.parcours.filter((p) => p.statut !== 'erreur' && reussis.includes(p.parcours) && p.verdict === 'a_corriger');
+  if (etapes.includes('correction') && critique && !arretAlbert) {
+    const aCorriger = critique.parcours.filter((p) => p.statut !== 'erreur' && reussis.includes(p.parcours) && p.verdict === 'a_corriger' && !revises.includes(p.parcours)
+      && (p.problemes.some((x) => x.gravite !== 'mineur') || p.aRemplacer.some((x) => !remplaces[p.parcours]?.includes(x.numero))));
     if (!aCorriger.length) {
       signaler('correction', 'saute', 'Aucune correction nécessaire.');
     } else {
@@ -336,11 +355,13 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
                 ...p.aRemplacer.map((x) => ({ gravite: 'bloquant', categorie: 'alignement', localisation: `item ${x.numero}`, constat: x.raison, correction: '' })),
                 ...p.problemes,
               ];
-              const data = await appelerApi('/api/reviser', {
-                method: 'POST',
-                body: { ...contexte, analyse, parcours: reglageDe(id), fiche: brutes[id], problemes, passerelles: options.passerelles !== false },
-                timeoutMs: LONG,
-              });
+              const data = await reviserParEtapes({ ...contexte, analyse, parcours: reglageDe(id), fiche: brutes[id], problemes, passerelles: options.passerelles !== false },
+                async (fiche) => {
+                  brutes[id] = fiche;
+                  critique.empreintesFiches[id] = await empreinteFiche(fiche);
+                  publier({ fiches: { [id]: preparerFiche(fiche) }, critique: { ...critique, remplaces, revises, comptesRendus } });
+                },
+                (detail) => signaler('correction', 'en_cours', `${nomDoc(id)} : ${detail}`), () => arretAlbert);
               brutes[id] = data.fiche;
               comptesRendus[id] = data.compteRendu;
               revises.push(id);
@@ -350,16 +371,21 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
               brutes[id] = r.fiche;
               remplaces[id] = r.faits;
               comptesRendus[id] = r.compteRendu;
+              publier({ fiches: { [id]: preparerFiche(brutes[id]) } });
               p.aRemplacer.filter((x) => !r.faits.includes(x.numero)).forEach((x) => {
                 (alertes[id] ??= {})[x.numero] = x.raison;
               });
             }
           } catch (e) {
+            if ([0, 429, 502, 503, 504].includes(e.status)) arretAlbert = e.message;
             echecsCorrection.push(id);
             comptesRendus[id] = `Correction impossible : ${e.message}`;
             p.aRemplacer.forEach((x) => {
               (alertes[id] ??= {})[x.numero] = x.raison;
             });
+          } finally {
+            critique.empreintesFiches[id] = await empreinteFiche(brutes[id]);
+            publier({ critique: { ...critique, remplaces, revises, comptesRendus } });
           }
         })
       );
@@ -372,7 +398,7 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
       signaler('correction', echecsCorrection.length || Object.keys(alertes).length ? 'erreur' : 'ok', resume.join(' '), t4());
     }
   } else if (etapes.includes('correction')) {
-    signaler('correction', 'saute', arretCritique ? 'Correction non lancée après l’erreur Albert.' : 'Pas de critique disponible.');
+    signaler('correction', 'saute', arretAlbert ? 'Correction non lancée après l’erreur Albert.' : 'Pas de critique disponible.');
   } else {
     signaler('correction', 'saute', 'Étape non prévue en démarche rapide.');
   }
@@ -389,7 +415,7 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
 
   // 5. Adaptation -------------------------------------------------------------
   const aAdapter = reussis.filter((id) => projet.parcours[id].adapte);
-  if (arretCritique) {
+  if (arretAlbert) {
     signaler('adaptation', 'saute', 'Adaptation non lancée après l’erreur Albert.');
   } else if (!aAdapter.length) {
     signaler('adaptation', 'saute', 'Aucune version adaptée demandée.');
@@ -405,6 +431,7 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
             return;
           }
           fiches[`${id}_adapte`] = preparerFiche(await adapter({ contexte, analyse, reglage: reglageDe(id), fiche: ficheBrute(fiches[id]) }));
+          publier({ fiches: { [`${id}_adapte`]: fiches[`${id}_adapte`] } });
         } catch (e) {
           echecs.push(`${nomDoc(id)} : ${e.message}`);
         }
@@ -424,8 +451,8 @@ export async function lancerDemarche({ projet, cibles, mode = 'approfondie', reu
   let relecture = { signalements: [], avertissements: [], sources: {} };
   const t6 = chrono();
   signaler('relecture', 'en_cours');
-  if (arretCritique) {
-    relecture.avertissements.push(arretCritique);
+  if (arretAlbert) {
+    relecture.avertissements.push(arretAlbert);
     signaler('relecture', 'saute', 'Relecture non lancée après l’erreur Albert.');
   } else {
     try {

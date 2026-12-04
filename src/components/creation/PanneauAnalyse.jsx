@@ -77,7 +77,7 @@ function Demarche({ journal }) {
   );
 }
 
-export default function PanneauAnalyse({ projet, majProjet, enCours, onRediger, onCritiquer }) {
+export default function PanneauAnalyse({ projet, majProjet, enCours, onRediger, onCritiquer, onCorriger }) {
   const a = projet.analyse;
   const c = projet.critique;
   const maj = (champ, valeur) => majProjet((p) => ({ ...p, analyse: { ...p.analyse, [champ]: valeur } }));
@@ -89,7 +89,10 @@ export default function PanneauAnalyse({ projet, majProjet, enCours, onRediger, 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-5">
       <Bloc titre="Démarche suivie" aide="Chaque étape relit le travail de la précédente avant que les fiches ne vous soient proposées."
-        action={<Bouton taille="petit" chargement={enCours} onClick={onCritiquer}>Relancer la critique et la correction</Bouton>}>
+        action={<div className="flex flex-wrap gap-2">
+          {projet.journal?.some((e) => e.etape === 'correction' && ['erreur', 'en_cours'].includes(e.statut)) && <Bouton taille="petit" chargement={enCours} onClick={onCorriger}>Reprendre les corrections interrompues</Bouton>}
+          <Bouton taille="petit" chargement={enCours} onClick={onCritiquer}>Relancer la critique et la correction</Bouton>
+        </div>}>
         <Demarche journal={projet.journal} />
       </Bloc>
 

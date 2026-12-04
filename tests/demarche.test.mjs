@@ -10,9 +10,9 @@ test('une critique échouée peut être relancée ; seule une démarche réussie
   globalThis.localStorage = { getItem: (k) => contenu.get(k) ?? null, setItem: (k, v) => contenu.set(k, v), removeItem: (k) => contenu.delete(k) };
   let panne = true;
   const appels = [];
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, options) => {
     appels.push(url);
-    if (url === '/api/analyser') return Response.json({ analyse: ANALYSE_DEMO });
+    if (url === '/api/analyser') { const d = JSON.parse(options.body); return Response.json({ analyse: { ...ANALYSE_DEMO, ...(d.portee === 'plan' ? { plans: ANALYSE_DEMO.plans.filter((p) => p.parcours === d.parcours[0].type) } : {}) } }); }
     if (url === '/api/generer') return Response.json({ fiche: FICHES_DEMO.consolider, meta: {} });
     if (url === '/api/critiquer') return panne ? Response.json({ erreur: 'Service indisponible' }, { status: 502 }) : Response.json({ critique: CRITIQUE_DEMO });
     if (url === '/api/relire') return Response.json({ signalements: [], sources: {}, avertissements: [] });

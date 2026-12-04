@@ -1,6 +1,6 @@
 {
   "name": "differenciateur-pedagogique",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "private": true,
   "description": "Documents A5 différenciés par degré de maîtrise, générés avec Albert API",
   "scripts": {

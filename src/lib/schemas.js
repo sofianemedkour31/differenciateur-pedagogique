@@ -105,6 +105,15 @@ export const ANALYSE_JSON_SCHEMA = objet({
   vigilance: tableau(str, 5),
 });
 
+// Sorties des sous-étapes : mêmes contrôles, répartis sur des requêtes indépendantes.
+export const AnalyseFondSchema = AnalyseSchema.omit({ corpus: true, plans: true });
+export const AnalyseCorpusSchema = AnalyseSchema.pick({ raisonnement: true, corpus: true });
+export const AnalysePlanSchema = AnalyseSchema.pick({ raisonnement: true, plans: true });
+const choisirProprietes = (schema, champs) => objet(Object.fromEntries(champs.map((c) => [c, schema.properties[c]])));
+export const ANALYSE_FOND_JSON_SCHEMA = choisirProprietes(ANALYSE_JSON_SCHEMA, Object.keys(ANALYSE_JSON_SCHEMA.properties).filter((c) => !['corpus', 'plans'].includes(c)));
+export const ANALYSE_CORPUS_JSON_SCHEMA = choisirProprietes(ANALYSE_JSON_SCHEMA, ['raisonnement', 'corpus']);
+export const ANALYSE_PLAN_JSON_SCHEMA = choisirProprietes(ANALYSE_JSON_SCHEMA, ['raisonnement', 'plans']);
+
 // ---------------------------------------------------------------------------
 // 2. Fiche d'un parcours (rédaction, révision, adaptation)
 // ---------------------------------------------------------------------------
@@ -167,6 +176,9 @@ export const FICHE_JSON_SCHEMA = objet({
   reprise: nullable(objet({ conseil: str, exemple_enonce: str, exemple_reponse: str })),
   criteres: tableau(str, 4, 1),
 });
+
+export const FicheCadreSchema = FicheSchema.omit({ items: true });
+export const FICHE_CADRE_JSON_SCHEMA = choisirProprietes(FICHE_JSON_SCHEMA, Object.keys(FICHE_JSON_SCHEMA.properties).filter((c) => c !== 'items'));
 
 // ---------------------------------------------------------------------------
 // 3. Test de positionnement
@@ -366,7 +378,12 @@ const Contexte = {
   niveau: z.enum(NIVEAUX).catch('CE2'),
 };
 
-export const AnalyserEntree = z.object({ ...Contexte, parcours: z.array(ReglageParcours).min(1).max(3) });
+export const AnalyserEntree = z.object({ ...Contexte, parcours: z.array(ReglageParcours).min(1).max(3),
+  portee: z.enum(['complete', 'fond', 'corpus', 'plan']).default('complete'), analyse: AnalyseClient.nullish(),
+}).superRefine((d, ctx) => {
+  if (['corpus', 'plan'].includes(d.portee) && !d.analyse) ctx.addIssue({ code: 'custom', path: ['analyse'], message: 'La règle validée est requise.' });
+  if (d.portee === 'plan' && d.parcours.length !== 1) ctx.addIssue({ code: 'custom', path: ['parcours'], message: 'Un seul plan par appel.' });
+});
 
 export const GenererEntree = z.object({
   ...Contexte,
@@ -407,12 +424,18 @@ const ProblemeEntree = z.object({
 });
 
 export const ReviserEntree = z.object({
+  portee: z.enum(['complete', 'cadre', 'items']).default('complete'),
+  numeros: z.array(z.number().int().min(1).max(12)).min(1).max(2).optional(),
   ...Contexte,
   analyse: AnalyseClient.nullish(),
   parcours: ReglageParcours,
   fiche: FicheClient,
   problemes: z.array(ProblemeEntree).min(1).max(40),
   passerelles: z.boolean().catch(true),
+}).superRefine((d, ctx) => {
+  if (d.portee === 'items' && (!d.numeros?.length || new Set(d.numeros).size !== d.numeros.length || d.numeros.some((n) => n > d.fiche.items.length))) {
+    ctx.addIssue({ code: 'custom', path: ['numeros'], message: 'Indiquez un ou deux items distincts présents sur la fiche.' });
+  }
 });
 
 export const AdapterEntree = z.object({

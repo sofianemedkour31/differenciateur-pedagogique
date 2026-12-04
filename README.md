@@ -1,4 +1,4 @@
-# Différenciateur pédagogique v5
+# Différenciateur pédagogique v5.1
 
 Documents d’exercices différenciés au format A5, générés avec **Albert API** (l’IA de l’État) à partir d’un **objectif de séance** et d’un exercice d’étude de la langue.
 
@@ -37,7 +37,7 @@ Documents d’exercices différenciés au format A5, générés avec **Albert AP
 
 Après la génération, chaque item porte un bouton **« Hors objectif »** : indiquez pourquoi (facultatif) et seul cet item est réécrit.
 
-Deux modes : **Approfondie** (6 étapes, plusieurs minutes, 11 à 17 appels à Albert selon les corrections et les versions adaptées, hors réparations JSON) et **Rapide** (sans critique ni correction, 1 à 3 minutes). Ces durées sont des estimations à mesurer sur votre instance.
+Deux modes : **Approfondie** (6 étapes, plusieurs minutes, un nombre variable d’appels distincts selon les parcours, corrections et versions adaptées, hors réparations JSON) et **Rapide** (sans critique ni correction, 1 à 3 minutes). Ces durées sont des estimations à mesurer sur votre instance.
 
 ## Où sont les données ?
 
@@ -99,13 +99,20 @@ Le catalogue d’Albert évolue souvent. Si un modèle est retiré, remplacez l�
 
 La sortie est contrainte par un schéma JSON. Si l’instance Albert ne l’accepte pas, l’application passe au mode `json_object`, puis au texte libre, et retient ce choix. Chaque réponse est validée (zod), avec une tentative de réparation automatique.
 
-Les réglages Albert éprouvés sont conservés :
-- Analyse : 180 s par tentative principale, 270 s au total, 6 500 tokens, effort `medium`, avec reprise bornée sur le modèle de secours en cas d’indisponibilité (clé ou quota non relancés).
-- Rédaction, remplacement, révision, adaptation et positionnement : délai de 180 s, budget total de 270 s, mode réflexion du rédacteur.
+Les réglages Albert sont conservés :
+- Analyse : règle et erreurs typiques, corpus vérifié, puis un plan par parcours dans des appels indépendants. 180 s par tentative principale, 270 s au total, 6 500 tokens, effort `medium`, avec reprise bornée sur le modèle de secours en cas d’indisponibilité (clé ou quota non relancés).
+- Rédaction, remplacement, adaptation et positionnement : délai de 180 s, budget total de 270 s, mode réflexion du rédacteur.
+- Révision : le cadre de la fiche, puis tous les items par groupes de deux, sont vérifiés dans des appels distincts, avec les mêmes 180 s / 270 s, 10 000 tokens et le même mode réflexion. Les champs hors du périmètre d’un appel sont conservés par le serveur.
 - Critique : un examen par parcours, puis une comparaison globale ; 260 s par appel, 280 s de budget total par requête et 14 000 tokens. Effort `high` obligatoire, y compris pendant une réparation JSON. Aucun passage automatique à une réflexion moindre ni à un autre modèle.
 - Relecture : délai de 180 s et budget de 250 s, avec vérification de fond en effort `medium`.
 
-Les fonctions restent limitées à 300 s. Les contrôles incomplets sont affichés comme non vérifiés et ne sont pas mis en cache. « Analyse et démarche → Relancer la critique et la correction » conserve les fiches et reprend les contrôles sans refaire l’analyse ni la rédaction. Les versions adaptées sont recalculées si leur fiche de base est corrigée.
+Les sorties validées de l’analyse sont enregistrées dans le navigateur : après une interruption, « Générer les documents » reprend les sous-étapes manquantes. La rédaction ne démarre plus sans analyse complète. Une modification de l’objectif ou des réglages invalide cette reprise.
+
+Les fiches apparaissent et sont sauvegardées dans le brouillon dès leur rédaction, avant la fin des contrôles. Elles restent consultables pendant les appels ; l’édition est suspendue pendant les révisions pour éviter d’écraser une modification. Après une erreur, « Analyse et démarche → Reprendre les corrections interrompues » réutilise la critique et reprend les groupes d’items manquants. Un brouillon plus récent est restauré même pour une séance déjà enregistrée dans la bibliothèque.
+
+Le découpage limite la quantité de travail portée par une requête ; il ne rend pas Albert instantané et n’empêche pas une indisponibilité du fournisseur. Les tests simulent les interruptions et les reprises, sans mesurer la latence réelle avec une clé utilisateur.
+
+Les fonctions restent limitées à 300 s. Seules les sous-étapes validées sont mémorisées ; les contrôles non aboutis sont affichés comme non vérifiés. Un délai dépassé, une indisponibilité ou un quota rencontré pendant la révision suspend les appels suivants pour rendre la main immédiatement après les appels déjà engagés. « Analyse et démarche → Relancer la critique et la correction » conserve les fiches et reprend les contrôles sans refaire l’analyse ni la rédaction. Les versions adaptées sont recalculées si leur fiche de base est corrigée.
 
 Pour les étapes autres que la critique, les paramètres de réflexion refusés conservent leur mécanisme de repli. `ALBERT_REFLEXION=off` empêche la critique de s’exécuter.
 

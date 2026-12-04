@@ -103,7 +103,7 @@ test('démarche approfondie : six étapes, cache, analyse modifiée et OCR via l
   expect((await (await relecture).json()).sources).toMatchObject({ verification: true, orthographe: true });
   await expect(page.getByRole('tab', { name: 'Consolider', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Approfondir', exact: true })).toBeVisible();
-  expect(appels).toEqual(['/api/analyser', '/api/generer', '/api/generer', '/api/generer', '/api/positionner', '/api/critiquer', '/api/critiquer', '/api/critiquer', '/api/critiquer', '/api/remplacer', '/api/reviser', '/api/relire']);
+  expect(appels).toEqual([...Array(5).fill('/api/analyser'), '/api/generer', '/api/generer', '/api/generer', '/api/positionner', ...Array(4).fill('/api/critiquer'), '/api/remplacer', ...Array(3).fill('/api/reviser'), '/api/relire']);
   await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
   await expect(page.getByText('Révisée automatiquement', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Objectif reformulé pour l’élève')).toHaveValue(/écrire au pluriel/);
@@ -242,4 +242,69 @@ test('l’objectif est obligatoire avant de lancer une génération', async ({ p
   await connexion(page);
   await page.getByLabel('Ce que l’élève doit savoir faire à la fin de la séance').fill('');
   await expect(page.getByRole('button', { name: 'Générer les documents', exact: true })).toBeDisabled();
+});
+
+test('analyse interrompue : reprise après rechargement sans refaire la règle', async ({ page }) => {
+  await connexion(page);
+  await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+  await page.getByLabel('Ma clé Albert (facultatif)').fill('cle-personnelle-de-test');
+  await page.getByRole('button', { name: 'Enregistrer les réglages' }).click();
+  let panne = true;
+  const sousEtapes = [];
+  await page.route('**/api/analyser', (route) => {
+    const d = route.request().postDataJSON(); sousEtapes.push(d.portee);
+    if (panne && d.portee === 'corpus') return route.fulfill({ status: 504, contentType: 'application/json', body: JSON.stringify({ erreur: 'Corpus trop lent pour le test.', code: 'ALBERT_TIMEOUT' }) });
+    return route.continue();
+  });
+  let redactions = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/api/generer')) redactions++; });
+  await page.getByRole('button', { name: 'Générer les documents', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Corpus trop lent' })).toBeVisible();
+  expect(redactions).toBe(0);
+  await page.reload();
+  panne = false; sousEtapes.length = 0;
+  await page.getByRole('button', { name: 'Générer les documents', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Générer les documents', exact: true })).toBeEnabled();
+  expect(sousEtapes).toEqual(['corpus','plan','plan','plan']);
+  await expect(page.getByRole('tab', { name: 'Consolider', exact: true })).toBeVisible();
+});
+
+test('révision interrompue : fiches visibles et reprise des seuls items restants après rechargement', async ({ page }) => {
+  await connexion(page);
+  await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+  await page.getByLabel('Ma clé Albert (facultatif)').fill('cle-personnelle-de-test');
+  await page.getByRole('button', { name: 'Enregistrer les réglages' }).click();
+  let panne = true, liberer, entre;
+  const attente = new Promise((r) => { liberer = r; });
+  const entree = new Promise((r) => { entre = r; });
+  await page.route('**/api/reviser', async (route) => {
+    const d = route.request().postDataJSON();
+    if (panne && d.portee === 'items' && d.numeros[0] === 3) {
+      entre(); await attente;
+      return route.fulfill({ status: 504, contentType: 'application/json', body: JSON.stringify({ erreur: 'Derniers items trop lents pour le test.', code: 'ALBERT_TIMEOUT' }) });
+    }
+    return route.continue();
+  });
+  await page.getByRole('button', { name: 'Générer les documents', exact: true }).click();
+  await entree;
+  await expect(page.getByRole('button', { name: 'Génération en cours…', exact: true })).toBeDisabled();
+  await expect(page.getByRole('tab', { name: 'Approfondir', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Approfondir', exact: true }).click();
+  await expect(page.getByLabel('Titre', { exact: true })).toBeDisabled();
+  const apresErreur = [];
+  page.on('request', (r) => { if (/\/api\/(relire|adapter)$/.test(r.url())) apresErreur.push(r.url()); });
+  liberer();
+  await expect(page.getByRole('button', { name: 'Générer les documents', exact: true })).toBeEnabled();
+  expect(apresErreur).toEqual([]);
+  await page.reload();
+  await page.getByRole('tab', { name: /Analyse et démarche/ }).click();
+  await expect(page.getByRole('button', { name: 'Reprendre les corrections interrompues' })).toBeVisible();
+  const appels = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/')) appels.push({ chemin: new URL(r.url()).pathname, body: r.postDataJSON() }); });
+  panne = false;
+  await page.getByRole('button', { name: 'Reprendre les corrections interrompues' }).click();
+  await expect(page.getByRole('button', { name: 'Générer les documents', exact: true })).toBeEnabled();
+  expect(appels.some((r) => ['/api/analyser','/api/generer','/api/critiquer'].includes(r.chemin))).toBe(false);
+  expect(appels.filter((r) => r.chemin === '/api/reviser').map((r) => r.body.numeros)).toEqual([[3,4]]);
+  await expect(page.getByText('Révisée automatiquement', { exact: true })).toBeVisible();
 });
